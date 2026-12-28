@@ -145,7 +145,7 @@ switch silences the microphone the same way.
 builds from the Actions tab: `adb uninstall io.github.pgodlews.heymuse` first, then install, set up and
 pair again.
 
-What changed since the builds of November 2026:
+What changed since the builds of November 2026 (the full list is in [CHANGELOG.md](CHANGELOG.md)):
 
 - **Settings over adb go to `.AdbSetupActivity`**, not `.MainActivity`, which now ignores every extra. The
   debug builds' `probe_voice` and `sync_avatar` moved there too.
