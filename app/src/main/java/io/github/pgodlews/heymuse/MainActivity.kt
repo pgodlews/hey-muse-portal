@@ -30,11 +30,7 @@ import androidx.compose.ui.graphics.Color
  * The one screen: Muse's face, and behind the gear, the settings. Opening it starts the service,
  * which goes on listening after the screen is gone.
  *
- * Settings can also be handed over with adb, which beats typing a long token on the Portal:
- *
- *     adb shell am start -n io.github.pgodlews.heymuse/.MainActivity --es sdk_token mgst_...
- *
- * and likewise speech_key, voice, speech_base, speech_model, speech_style and display_name.
+ * Any app can start this activity, so it takes no settings from its intent: [AdbSetupActivity] does.
  */
 class MainActivity : ComponentActivity() {
     private var showSettings by mutableStateOf(false)
@@ -190,22 +186,8 @@ class MainActivity : ComponentActivity() {
             Assistant.probeVoice(call = extras.getBoolean("probe_call", false))
         }
         if (BuildConfig.DEBUG && extras.containsKey("sync_avatar")) Assistant.syncAvatar()
-        val s = Assistant.settings
-        var changed = false
-        extras.getString("sdk_token")?.let { s.sdkToken = it; changed = true }
-        extras.getString("voice")?.let { s.voice = it; changed = true }
-        val base = extras.getString("speech_base")
-        val key = extras.getString("speech_key")
-        if (base != null || key != null) {
-            if (s.saveSpeech(base, key)) Log.w("HeyMuse", "the speech address changed, so the saved speech key was removed")
-            changed = true
-        }
-        extras.getString("speech_model")?.let { s.speechModel = it; changed = true }
-        extras.getString("speech_style")?.let { s.speechStyle = it; changed = true }
-        extras.getString("display_name")?.let { s.displayName = it; changed = true }
-        if (changed) {
-            Log.i("HeyMuse", "settings taken from the intent")
-            Assistant.settingsChanged()
+        if (AdbSetupActivity.SETTINGS.any { extras.containsKey(it) }) {
+            Log.w("HeyMuse", "settings in the intent ignored; over adb, send them to .AdbSetupActivity")
         }
     }
 

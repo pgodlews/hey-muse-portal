@@ -43,6 +43,7 @@ app/src/main/java/io/github/pgodlews/heymuse/
   MyMuse.kt                 the owner's own avatar clips, and Muse's live picture in a video call
   CallPlayer.kt, CallMedia.kt   call playback (half duplex), Opus and H.264 on MediaCodec
   MainActivity.kt, HomeScreen.kt, SettingsScreen.kt   the screen
+  AdbSetupActivity.kt       settings over adb; its permission keeps other apps out
   MuseService.kt, BootReceiver.kt                     background listening, start on boot
 scripts/build-core.sh       gomobile bind → app/libs/heymuse-core.aar (Gradle's preBuild runs it)
 tools/muse-avatar/          makes the character's sprite sheets from the owner's own SDK checkout

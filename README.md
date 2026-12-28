@@ -95,12 +95,15 @@ The easiest way to configure your SDK token and cloud voice settings is from you
 Alternatively, hand over your SDK token with adb, which also beats typing it on the Portal's keyboard:
 
 ```sh
-adb shell am start -n io.github.pgodlews.heymuse/.MainActivity --es sdk_token mgst_your_token_here
+adb shell am start -n io.github.pgodlews.heymuse/.AdbSetupActivity --es sdk_token mgst_your_token_here
 ```
 
 The same works for `speech_key`, `voice` (`builtin`, or a cloud voice like `coral`), `speech_style`,
 `speech_base`, `speech_model` and `display_name`. All of them can also be typed under Settings
 (the gear at the top right).
+
+Only adb can use `.AdbSetupActivity`: it needs a permission that the adb shell has and other apps cannot
+get. Earlier versions took the same extras on `.MainActivity`, from any app; there they are now ignored.
 
 A speech key belongs to the server it was entered for. When `speech_base` moves to another server and
 no `speech_key` comes with it, the app removes the saved key, and you enter the one for the new server.

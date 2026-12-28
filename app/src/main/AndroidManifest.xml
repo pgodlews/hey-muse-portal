@@ -30,6 +30,11 @@
             </intent-filter>
         </activity>
 
+        <!-- Settings over adb. DUMP is held by the adb shell and never by an ordinary app. -->
+        <activity android:name=".AdbSetupActivity" android:exported="true"
+            android:permission="android.permission.DUMP" android:theme="@android:style/Theme.NoDisplay"
+            android:taskAffinity="" android:excludeFromRecents="true" android:noHistory="true" />
+
         <service android:name=".MuseService" android:exported="false"
             android:foregroundServiceType="microphone|connectedDevice" />
 
