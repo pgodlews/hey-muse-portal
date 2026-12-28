@@ -3,6 +3,9 @@ package io.github.pgodlews.heymuse
 import android.graphics.Bitmap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,6 +39,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -62,6 +67,12 @@ fun QrCodeDialog(
             qrBitmap = NetworkUtils.generateQrCodeBitmap(url, size = 512)
         }
     }
+
+    // Focus Close at once, so a Portal TV remote can dismiss the dialog.
+    val closeFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { closeFocus.requestFocus() } }
+    val closeInteraction = remember { MutableInteractionSource() }
+    val closeFocused by closeInteraction.collectIsFocusedAsState()
 
     // Auto-dismiss after config is saved
     LaunchedEffect(isSaved) {
@@ -100,7 +111,9 @@ fun QrCodeDialog(
                     )
                     IconButton(
                         onClick = onDismiss,
-                        modifier = Modifier.size(36.dp)
+                        interactionSource = closeInteraction,
+                        modifier = Modifier.size(36.dp).focusRequester(closeFocus)
+                            .border(if (closeFocused) 3.dp else 0.dp, Accent, CircleShape)
                     ) {
                         @Suppress("DEPRECATION")
                         Icon(

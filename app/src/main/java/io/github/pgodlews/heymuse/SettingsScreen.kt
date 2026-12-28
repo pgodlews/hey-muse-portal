@@ -1,8 +1,12 @@
 package io.github.pgodlews.heymuse
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -19,6 +23,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -37,6 +42,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -47,6 +53,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -84,6 +92,11 @@ fun SettingsScreen(
     var page by remember { mutableStateOf(Page.MAIN) }
     BackHandler(enabled = page != Page.MAIN) { page = Page.MAIN }
 
+    // Focus Back whenever a page appears, so a Portal TV remote starts from a known control
+    // and arrow keys walk down into the page. (Back also leaves Advanced/About, like Back.)
+    val backFocus = remember { FocusRequester() }
+    LaunchedEffect(page) { runCatching { backFocus.requestFocus() } }
+
     val context = LocalContext.current
     var setupServer by remember { mutableStateOf<SetupServer?>(null) }
     fun phoneSetup() {
@@ -103,6 +116,7 @@ fun SettingsScreen(
                 Header(
                     title = when (page) { Page.MAIN -> "Settings"; Page.ADVANCED -> "Advanced"; Page.ABOUT -> "About" },
                     state = state,
+                    backFocus = backFocus,
                     onBack = { if (page == Page.MAIN) onClose() else page = Page.MAIN },
                 )
                 Spacer(Modifier.height(u.d(18)))
@@ -123,10 +137,14 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun Header(title: String, state: UiState, onBack: () -> Unit) {
+private fun Header(title: String, state: UiState, backFocus: FocusRequester, onBack: () -> Unit) {
     val u = LocalDims.current
+    val backInteraction = remember { MutableInteractionSource() }
+    val backFocused by backInteraction.collectIsFocusedAsState()
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(u.d(16))) {
-        IconButton(onClick = onBack, modifier = Modifier.size(u.d(56)),
+        IconButton(onClick = onBack, interactionSource = backInteraction,
+            modifier = Modifier.size(u.d(56)).focusRequester(backFocus)
+                .border(if (backFocused) u.d(3) else u.d(0), Accent, CircleShape),
             colors = IconButtonDefaults.iconButtonColors(containerColor = Glass, contentColor = Ink)) {
             @Suppress("DEPRECATION")
             Icon(Icons.Filled.ArrowBack, contentDescription = "Back", modifier = Modifier.size(u.d(28)))
@@ -183,8 +201,14 @@ private fun Card(rows: List<@Composable () -> Unit>) {
 @Composable
 private fun Row(title: String, detail: String? = null, onClick: (() -> Unit)? = null, trailing: @Composable () -> Unit = {}) {
     val u = LocalDims.current
+    // A remote needs to see focus: clickable rows tint while focused (Material buttons,
+    // switches and fields already show their focus state on their own).
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
     Row(
-        Modifier.fillMaxWidth().heightIn(min = u.d(76)).let { if (onClick != null) it.clickable(onClick = onClick) else it }
+        Modifier.fillMaxWidth().heightIn(min = u.d(76))
+            .let { if (onClick != null) it.clickable(interactionSource = interaction, indication = LocalIndication.current, onClick = onClick) else it }
+            .background(if (onClick != null && focused) Accent.copy(alpha = 0.16f) else Color.Transparent)
             .padding(horizontal = u.d(24), vertical = u.d(10)),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(u.d(16)),
@@ -217,9 +241,13 @@ private fun Segmented(options: List<String>, selected: Int, onPick: (Int) -> Uni
         horizontalArrangement = Arrangement.spacedBy(u.d(4))) {
         options.forEachIndexed { i, label ->
             val on = i == selected
+            val interaction = remember { MutableInteractionSource() }
+            val focused by interaction.collectIsFocusedAsState()
             Box(
                 Modifier.weight(1f).height(u.d(48)).clip(RoundedCornerShape(u.d(18)))
-                    .background(if (on) Accent else Color.Transparent).clickable { onPick(i) },
+                    .background(if (on) Accent else Color.Transparent)
+                    .border(if (focused) u.d(3) else u.d(0), Accent, RoundedCornerShape(u.d(18)))
+                    .clickable(interactionSource = interaction, indication = LocalIndication.current) { onPick(i) },
                 contentAlignment = Alignment.Center,
             ) {
                 Text(label, color = if (on) Color(0xFF1A1330) else Ink, fontSize = u.t(19), fontWeight = FontWeight.Medium)
@@ -271,8 +299,12 @@ private fun Field(label: String, value: String, secret: Boolean = false, placeho
 @Composable
 private fun LinkCard(title: String, detail: String?, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val u = LocalDims.current
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
     Row(
-        modifier.heightIn(min = u.d(72)).clip(RoundedCornerShape(u.d(20))).background(Glass).clickable(onClick = onClick)
+        modifier.heightIn(min = u.d(72)).clip(RoundedCornerShape(u.d(20))).background(Glass)
+            .border(if (focused) u.d(3) else u.d(0), Accent, RoundedCornerShape(u.d(20)))
+            .clickable(interactionSource = interaction, indication = LocalIndication.current, onClick = onClick)
             .padding(horizontal = u.d(24)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -437,10 +469,13 @@ private fun AdvancedPage(state: UiState, settings: Settings, two: Boolean, canOv
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(u.d(8)), verticalArrangement = Arrangement.spacedBy(u.d(8))) {
                             voices.forEach { v ->
                                 val on = settings.voice == v
+                                val interaction = remember { MutableInteractionSource() }
+                                val focused by interaction.collectIsFocusedAsState()
                                 Box(
                                     Modifier.height(u.d(44)).clip(RoundedCornerShape(50))
                                         .background(if (on) Accent else Color.White.copy(alpha = 0.08f))
-                                        .clickable(enabled = settings.speechKey.isNotEmpty()) { settings.voice = v; changed(false) }
+                                        .border(if (focused) u.d(3) else u.d(0), Accent, RoundedCornerShape(50))
+                                        .clickable(interactionSource = interaction, indication = LocalIndication.current, enabled = settings.speechKey.isNotEmpty()) { settings.voice = v; changed(false) }
                                         .padding(horizontal = u.d(16)),
                                     contentAlignment = Alignment.Center,
                                 ) { Text(v, color = if (on) Color(0xFF1A1330) else Ink, fontSize = u.t(17)) }

@@ -11,6 +11,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings as AndroidSettings
 import android.util.Log
+import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -35,6 +36,10 @@ import androidx.compose.ui.graphics.Color
  *     adb shell am start -n io.github.pgodlews.heymuse/.MainActivity --es sdk_token mgst_...
  *
  * and likewise speech_key, voice, speech_base, speech_model, speech_style and display_name.
+ *
+ * On a Portal TV there is no touchscreen, so Settings can also be opened straight over adb with
+ * `--ez show_settings true`, or from the remote itself: the Menu key toggles Settings, and the
+ * arrow keys move between controls. See [RemoteNavigation].
  */
 class MainActivity : ComponentActivity() {
     private var showSettings by mutableStateOf(false)
@@ -92,11 +97,7 @@ class MainActivity : ComponentActivity() {
             )) {
                 val state by Assistant.state.collectAsState()
                 if (showSettings) {
-                    BackHandler {
-                        showSettings = false
-                        avatar = Avatar.load(this)
-                        scheduleAutoDismiss()
-                    }
+                    BackHandler { closeSettings() }
                     SettingsScreen(
                         state = state,
                         settings = Assistant.settings,
@@ -105,11 +106,7 @@ class MainActivity : ComponentActivity() {
                         canOverlay = AndroidSettings.canDrawOverlays(this),
                         onAllowOverlay = ::askForOverlay,
                         onKeepScreenOn = ::applyKeepScreenOn,
-                        onClose = {
-                            showSettings = false
-                            avatar = Avatar.load(this)
-                            scheduleAutoDismiss()
-                        },
+                        onClose = { closeSettings() },
                     )
                 } else {
                     val myMuse = remember(state.avatarVersion, Assistant.settings.myMuse) {
@@ -137,6 +134,30 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setTurnScreenOn(true)
         }
+    }
+
+    /**
+     * The remote's Menu (or Settings) key toggles Settings, so a Portal TV owner who cannot tap
+     * the gear can still reach it. Arrow and centre keys are left to Compose focus navigation.
+     */
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        val next = RemoteNavigation.onKey(keyCode, showSettings)
+        if (next != null) {
+            if (next) {
+                showSettings = true
+                cancelAutoDismiss()
+            } else {
+                closeSettings()
+            }
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    private fun closeSettings() {
+        showSettings = false
+        avatar = Avatar.load(this)
+        scheduleAutoDismiss()
     }
 
     override fun onResume() {
@@ -199,6 +220,16 @@ class MainActivity : ComponentActivity() {
         extras.getString("speech_model")?.let { s.speechModel = it; changed = true }
         extras.getString("speech_style")?.let { s.speechStyle = it; changed = true }
         extras.getString("display_name")?.let { s.displayName = it; changed = true }
+        // `--ez show_settings true`: open Settings directly, for a Portal TV remote with no
+        // touchscreen to tap the gear with. takeExtras runs on create and on new intents
+        // (the activity is singleTop), so this works cold and while already running.
+        val showExtra = if (extras.containsKey(RemoteNavigation.EXTRA_SHOW_SETTINGS)) {
+            extras.getBoolean(RemoteNavigation.EXTRA_SHOW_SETTINGS, false)
+        } else null
+        if (RemoteNavigation.opensSettings(showExtra)) {
+            showSettings = true
+            cancelAutoDismiss()
+        }
         if (changed) {
             Log.i("HeyMuse", "settings taken from the intent")
             Assistant.settingsChanged()
