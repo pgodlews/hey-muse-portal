@@ -107,6 +107,9 @@ type Status struct {
 	BLEName string `json:"bleName,omitempty"`
 	// Error is why the Portal is offline, or what went wrong. Never a token.
 	Error string `json:"error,omitempty"`
+	// Asleep is whether it is offline because Muse's VM could not be reached, which it cannot be
+	// while it is suspended. Opening the Muse app wakes it.
+	Asleep bool `json:"asleep,omitempty"`
 	// Pairing is how far the last pairing came.
 	Pairing *PairingStatus `json:"pairing,omitempty"`
 	// HasSDKToken is whether a token has been given, which pairing needs.
@@ -286,6 +289,7 @@ func (a *App) statusLocked() Status {
 	s := Status{Phase: a.phase, HasSDKToken: a.sdkToken != ""}
 	if a.err != nil {
 		s.Error = a.err.Error()
+		s.Asleep = a.phase == PhaseOffline && errors.Is(a.err, muse.ErrAsleep)
 	}
 	if a.st.Credentials != nil {
 		s.Username = a.st.Credentials.Username

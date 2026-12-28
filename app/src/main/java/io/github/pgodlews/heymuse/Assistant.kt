@@ -32,6 +32,8 @@ data class MuseStatus(
     val agentName: String = "",
     val bleName: String = "",
     val error: String = "",
+    /** Offline because Muse's VM could not be reached: Meta suspends one nothing has used for some minutes. */
+    val asleep: Boolean = false,
     val hasSdkToken: Boolean = false,
     val pairingState: String = "",
     val pairingReason: String = "",
@@ -55,6 +57,7 @@ data class MuseStatus(
                 agentName = o.optString("agentName"),
                 bleName = o.optString("bleName"),
                 error = o.optString("error"),
+                asleep = o.optBoolean("asleep"),
                 hasSdkToken = o.optBoolean("hasSdkToken"),
                 pairingState = p?.optString("state") ?: "",
                 pairingReason = p?.optString("reason") ?: "",

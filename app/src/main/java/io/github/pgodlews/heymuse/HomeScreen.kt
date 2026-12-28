@@ -149,7 +149,13 @@ private fun museName(state: UiState) = state.status.agentName.ifEmpty { "Muse" }
 private fun idleHint(state: UiState, wakeWord: Boolean): String = when (state.phase) {
     Phase.LISTENING -> "Listening… tap when you're done"
     Phase.THINKING -> "Thinking…"
-    else -> if (wakeWord && state.wakeReady) "Say “Hey Muse”, or tap to talk" else "Tap to talk"
+    else -> when {
+        // Meta suspends a Muse that nothing has used for a few minutes. The Portal asks for it to be
+        // woken, but as of December 2026 only the Muse app is allowed to, so say what does work.
+        state.status.asleep -> "Muse is asleep. Open the Muse app on your phone to wake it."
+        wakeWord && state.wakeReady -> "Say “Hey Muse”, or tap to talk"
+        else -> "Tap to talk"
+    }
 }
 
 @Composable
@@ -277,6 +283,7 @@ fun statusLine(state: UiState): Pair<String, Color> {
         s.pairing -> "Pairing" to Accent
         s.online -> s.agentName.ifEmpty { "Muse" } to Good
         s.phase == heymuse.Heymuse.PhaseConnecting -> "Connecting" to Warning
+        s.asleep -> "Asleep" to Warning
         s.paired -> "Offline" to Warning
         else -> "Not paired" to InkMuted
     }
