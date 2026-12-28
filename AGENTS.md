@@ -43,6 +43,7 @@ app/src/main/java/io/github/pgodlews/heymuse/
   MyMuse.kt                 the owner's own avatar clips, and Muse's live picture in a video call
   CallPlayer.kt, CallMedia.kt   call playback (half duplex), Opus and H.264 on MediaCodec
   MainActivity.kt, HomeScreen.kt, SettingsScreen.kt   the screen
+  RemoteNavigation.kt                                   remote keys + the show_settings ADB deep link, unit-tested
   MuseService.kt, BootReceiver.kt                     background listening, start on boot
 scripts/build-core.sh       gomobile bind → app/libs/heymuse-core.aar (Gradle's preBuild runs it)
 tools/muse-avatar/          makes the character's sprite sheets from the owner's own SDK checkout
@@ -62,7 +63,9 @@ tools/muse-avatar/          makes the character's sprite sheets from the owner's
 - **The character is Meta's.** Neither it nor the code that draws Meta's renderer belongs in this
   repository or the APK. `Avatar.kt` only plays sheets the owner made.
 - **Tests.** `go test -race ./...` in `core/` must pass. The app has no instrumented tests; anything
-  that can be decided without Android belongs in `core/` where it can be tested.
+  that can be decided without Android belongs in `core/` where it can be tested. Pure app decisions
+  that are Android-shaped but take plain values (like `RemoteNavigation`, keyed on key codes) are
+  unit-tested in `app/src/test/` and run in CI with `:app:testDebugUnitTest`.
 
 ## The Portal
 

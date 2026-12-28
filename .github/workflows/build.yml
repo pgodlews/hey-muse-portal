@@ -101,6 +101,9 @@ jobs:
           go vet ./...
           go test -race ./...
 
+      - name: App unit tests
+        run: ./gradlew --no-daemon :app:testDebugUnitTest
+
       - name: Build APK
         run: |
           mkdir -p dist

@@ -1,5 +1,6 @@
 package io.github.pgodlews.heymuse
 
+import android.content.pm.PackageManager
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -8,6 +9,8 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -24,6 +27,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -46,6 +50,10 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -89,12 +97,21 @@ fun dimsFor(width: Dp, height: Dp): Dims {
 fun HomeScreen(state: UiState, avatar: Avatar?, myMuse: MyMuseAssets?, captions: Boolean, wakeWord: Boolean, onSettings: () -> Unit) {
     val talking = state.inCall || state.phase == Phase.SPEAKING ||
         (state.phase == Phase.THINKING && state.heard.isNotEmpty())
+    // A Portal TV has no touchscreen: the hint must name the remote's Menu key, not a tap.
+    val context = LocalContext.current
+    val noTouchscreen = remember {
+        !context.packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)
+    }
     val background = if (state.inCall) listOf(Color(0xFF1E2E3A), Night) else listOf(Color(0xFF221B42), Night)
+    // Tap anywhere to talk, via pointer input rather than clickable: clickable would also make
+    // this full-screen box a D-pad focus stop that swallows remote navigation on a Portal TV,
+    // while a tap gesture detector leaves focus to the real controls. Buttons still consume
+    // their own taps, so the gear does not also start a conversation.
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
             .background(Brush.radialGradient(background, radius = 1600f))
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { Assistant.tap() }
+            .pointerInput(Unit) { detectTapGestures(onTap = { Assistant.tap() }) }
     ) {
         val dims = dimsFor(maxWidth, maxHeight)
         val areaH = maxHeight
@@ -132,7 +149,7 @@ fun HomeScreen(state: UiState, avatar: Avatar?, myMuse: MyMuseAssets?, captions:
                             Face(state, avatar, myMuse, face)
                             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(u.d(6))) {
                                 Text(museName(state), color = Ink, fontSize = u.t(34), fontWeight = FontWeight.SemiBold)
-                                Text(idleHint(state, wakeWord), color = InkSoft, fontSize = u.t(22), textAlign = TextAlign.Center)
+                                Text(idleHint(state, wakeWord, noTouchscreen), color = InkSoft, fontSize = u.t(22), textAlign = TextAlign.Center)
                             }
                         }
                     }
@@ -146,10 +163,14 @@ fun HomeScreen(state: UiState, avatar: Avatar?, myMuse: MyMuseAssets?, captions:
 
 private fun museName(state: UiState) = state.status.agentName.ifEmpty { "Muse" }
 
-private fun idleHint(state: UiState, wakeWord: Boolean): String = when (state.phase) {
-    Phase.LISTENING -> "Listening… tap when you're done"
+private fun idleHint(state: UiState, wakeWord: Boolean, noTouchscreen: Boolean): String = when (state.phase) {
+    Phase.LISTENING -> if (noTouchscreen) "Listening… say goodbye when you're done" else "Listening… tap when you're done"
     Phase.THINKING -> "Thinking…"
-    else -> if (wakeWord && state.wakeReady) "Say “Hey Muse”, or tap to talk" else "Tap to talk"
+    else -> when {
+        noTouchscreen -> if (wakeWord && state.wakeReady) "Say “Hey Muse”, or press Menu for settings" else "Press Menu for settings"
+        wakeWord && state.wakeReady -> "Say “Hey Muse”, or tap to talk"
+        else -> "Tap to talk"
+    }
 }
 
 @Composable
@@ -201,13 +222,22 @@ private fun Words(state: UiState, captions: Boolean, center: Boolean) {
 @Composable
 private fun TopBar(state: UiState, onSettings: () -> Unit) {
     val u = LocalDims.current
+    // Give the gear focus first, so a remote's arrow keys have somewhere to start from:
+    // with nothing focused, Compose has no anchor for directional navigation and a Portal
+    // TV remote appears to do nothing. The accent ring shows where focus is.
+    val gearFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { gearFocus.requestFocus() } }
+    val gearInteraction = remember { MutableInteractionSource() }
+    val gearFocused by gearInteraction.collectIsFocusedAsState()
     Row(Modifier.fillMaxWidth().height(u.d(80)), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(u.d(14))) {
         if (state.inCall) CallPill(state) else Clock()
         Spacer(Modifier.weight(1f))
         // A problem with the microphone shows here, in a pill of its own: nothing else moves.
         micWarningShort(state)?.let { Pill(it, Warning, Warning.copy(alpha = 0.14f)) }
         if (!state.inCall) StatusPill(state)
-        IconButton(onClick = onSettings, modifier = Modifier.size(u.d(56)),
+        IconButton(onClick = onSettings, interactionSource = gearInteraction,
+            modifier = Modifier.size(u.d(56)).focusRequester(gearFocus)
+                .border(if (gearFocused) u.d(3) else u.d(0), Accent, CircleShape),
             colors = IconButtonDefaults.iconButtonColors(containerColor = Glass, contentColor = Ink)) {
             Icon(Icons.Filled.Settings, contentDescription = "Settings", modifier = Modifier.size(u.d(28)))
         }
@@ -291,6 +321,11 @@ private fun BottomBar(state: UiState) {
             delay(250)
         }
     }
+    // In a call the remote's centre key should land on the way to hang up, not the gear.
+    val callFocus = remember { FocusRequester() }
+    LaunchedEffect(state.inCall, state.phase) {
+        if (state.inCall || state.phase == Phase.SPEAKING) runCatching { callFocus.requestFocus() }
+    }
     // Always the same height, whatever it holds.
     Row(Modifier.fillMaxWidth().height(u.d(76)), horizontalArrangement = Arrangement.spacedBy(u.d(14), Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically) {
@@ -299,9 +334,9 @@ private fun BottomBar(state: UiState) {
                 if (!state.videoCall && state.phase == Phase.SPEAKING) {
                     BigButton("Stop talking", Glass, Ink) { Assistant.interrupt() }
                 }
-                BigButton("End call", Hangup, Color(0xFF2A0E06)) { Assistant.hangUp() }
+                BigButton("End call", Hangup, Color(0xFF2A0E06), focusRequester = callFocus) { Assistant.hangUp() }
             }
-            state.phase == Phase.SPEAKING -> BigButton("Stop", Glass, Ink) { Assistant.tap() }
+            state.phase == Phase.SPEAKING -> BigButton("Stop", Glass, Ink, focusRequester = callFocus) { Assistant.tap() }
             else -> {
                 state.timers.take(3).forEach { t -> Pill("${t.label.ifEmpty { "Timer" }} · ${countdown(t.endMs - now)}", Ink, Glass) }
                 state.alarms.filter { it.on }.minByOrNull { it.nextMs }?.let { a ->
@@ -313,10 +348,16 @@ private fun BottomBar(state: UiState) {
 }
 
 @Composable
-private fun BigButton(text: String, fill: Color, ink: Color, onClick: () -> Unit) {
+private fun BigButton(text: String, fill: Color, ink: Color, focusRequester: FocusRequester? = null, onClick: () -> Unit) {
     val u = LocalDims.current
-    Button(onClick = onClick, colors = ButtonDefaults.buttonColors(containerColor = fill, contentColor = ink),
-        shape = RoundedCornerShape(50), modifier = Modifier.height(u.d(68)).widthIn(min = u.d(180))) {
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    Button(onClick = onClick, interactionSource = interaction,
+        colors = ButtonDefaults.buttonColors(containerColor = fill, contentColor = ink),
+        shape = RoundedCornerShape(50),
+        modifier = Modifier.height(u.d(68)).widthIn(min = u.d(180))
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .border(if (focused) u.d(3) else u.d(0), Accent, RoundedCornerShape(50))) {
         Text(text, fontSize = u.t(22), fontWeight = FontWeight.SemiBold)
     }
 }
@@ -375,6 +416,9 @@ private fun Orb(phase: Phase, level: Float, modifier: Modifier) {
 @Composable
 private fun Ringing(what: String) {
     val u = LocalDims.current
+    // Focus Stop at once, so a remote's centre key silences the ring like a tap does.
+    val stopFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { stopFocus.requestFocus() } }
     Box(
         Modifier.fillMaxSize().background(Night.copy(alpha = 0.94f))
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { Assistant.stopRinging() },
@@ -383,7 +427,7 @@ private fun Ringing(what: String) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(what, color = Ink, fontSize = u.t(48), fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
             Spacer(Modifier.height(u.d(28)))
-            BigButton("Stop", Hangup, Color(0xFF2A0E06)) { Assistant.stopRinging() }
+            BigButton("Stop", Hangup, Color(0xFF2A0E06), focusRequester = stopFocus) { Assistant.stopRinging() }
             Spacer(Modifier.height(u.d(16)))
             Text("or say “Hey Muse”", color = InkSoft, fontSize = u.t(20))
         }

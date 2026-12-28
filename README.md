@@ -64,7 +64,8 @@ through [Muse Home Link](https://gadgets.muse.ai/home-link).
 ## What you need
 
 - A Meta Portal: Portal+ (Gen 1 or 2), Portal, Portal Mini or Portal Go. All of them are 64-bit ARM
-  on Android 9 or 10. The Portal TV may work but has not been thought about.
+  on Android 9 or 10. The Portal TV is navigated with its remote (see below) and has not yet been
+  tested on real hardware.
 - ADB access to the Portal. Follow Meta's
   [Set up your device](https://developers.meta.com/horizon/documentation/android-apps/portal-setup/)
   to turn it on, and install Google's
@@ -100,6 +101,17 @@ adb shell am start -n io.github.pgodlews.heymuse/.MainActivity --es sdk_token mg
 The same works for `speech_key`, `voice` (`builtin`, or a cloud voice like `coral`), `speech_style`,
 `speech_base`, `speech_model` and `display_name`. All of them can also be typed under Settings
 (the gear at the top right).
+
+On a Portal TV there is no touchscreen to tap the gear with, so Settings can be opened straight
+over adb:
+
+```sh
+adb shell am start -n io.github.pgodlews.heymuse/.MainActivity --ez show_settings true
+```
+
+From the remote itself, the arrow keys move between controls (the focused one is outlined) and
+OK/Enter selects; the **Menu** key opens and closes Settings, and Back leaves a page. Portal TV
+remote support is new and not yet tested on real hardware.
 
 Open **Muse Portal** (the app's name in the Portal's apps list), or start it with
 `adb shell am start -n io.github.pgodlews.heymuse/.MainActivity`.
@@ -185,7 +197,8 @@ On a Portal+ (Gen 2, Android 10) with a live Muse account in the UK, November 20
 - The owner's avatar and its animations, fetched from Muse.
 - `go test -race ./...` in `core/` passes, including SRTP test vectors from RFC 3711 and from the SDK.
 
-Not yet tried: Portal Go, Portal Mini, Portal TV, and full duplex (talking over Muse).
+Not yet tried: Portal Go, Portal Mini, Portal TV (remote navigation added, untested on hardware),
+and full duplex (talking over Muse).
 
 ## Troubleshooting
 
