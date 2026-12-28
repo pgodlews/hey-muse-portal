@@ -1,5 +1,6 @@
 package io.github.pgodlews.heymuse
 
+import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt
@@ -30,7 +31,13 @@ import java.util.concurrent.atomic.AtomicReference
  *
  * The advertisement holds the service UUID and the "not paired" manufacturer data, and the scan
  * response the name. The name is the adapter's, so it is set for the pairing and put back after.
+ *
+ * Lint asks for BLUETOOTH_CONNECT and BLUETOOTH_ADVERTISE here. They came with Android 12 (API 31) and
+ * bind only apps that target it. This app targets 29 and runs on the Portal's Android 9 and 10, where
+ * the same calls need BLUETOOTH and BLUETOOTH_ADMIN: both are in the manifest and granted at install.
+ * Raising targetSdk to 31 or more makes this suppression wrong: declare and request the two then.
  */
+@SuppressLint("MissingPermission")
 class BlePeripheral(
     private val context: Context,
     /** The phone's writes to RX, whole, in order. */

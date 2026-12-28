@@ -107,8 +107,8 @@ jobs:
           go test -race ./...
 
       # Before the keystore is there: with it, every Gradle run needs the full signing config.
-      - name: App unit tests
-        run: ./gradlew --no-daemon :app:testDebugUnitTest
+      - name: App unit tests and lint
+        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug
 
       - name: Decode release keystore
         if: env.HAS_KEYSTORE == 'true'

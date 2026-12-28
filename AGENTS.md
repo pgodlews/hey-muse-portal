@@ -66,8 +66,9 @@ tools/muse-avatar/          makes the character's sprite sheets from the owner's
   can set or start goes to `AdbSetupActivity`, whose `DUMP` permission only the adb shell holds. Debug
   builds take `--ez probe_voice true` (Muse answers aloud, report in logcat under `HeyMuseProbe`; add
   `--ez probe_call true` to ask about a call too) and `--ez sync_avatar true` there.
-- **Tests.** `go test -race ./...` in `core/` must pass. The app has no instrumented tests; anything
-  that can be decided without Android belongs in `core/` where it can be tested.
+- **Tests.** `go test -race ./...` in `core/` and `./gradlew :app:testDebugUnitTest :app:lintDebug`
+  must pass. The app has no instrumented tests; anything that can be decided without Android belongs in
+  `core/` where it can be tested.
 
 ## The Portal
 
