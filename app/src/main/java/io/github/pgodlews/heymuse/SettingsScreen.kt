@@ -1,6 +1,7 @@
 package io.github.pgodlews.heymuse
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -205,7 +207,7 @@ private fun Row(title: String, detail: String? = null, onClick: (() -> Unit)? = 
     val focused by interaction.collectIsFocusedAsState()
     Row(
         Modifier.fillMaxWidth().heightIn(min = u.d(76))
-            .let { if (onClick != null) it.clickable(interactionSource = interaction, onClick = onClick) else it }
+            .let { if (onClick != null) it.clickable(interactionSource = interaction, indication = LocalIndication.current, onClick = onClick) else it }
             .background(if (onClick != null && focused) Accent.copy(alpha = 0.16f) else Color.Transparent)
             .padding(horizontal = u.d(24), vertical = u.d(10)),
         verticalAlignment = Alignment.CenterVertically,
@@ -245,7 +247,7 @@ private fun Segmented(options: List<String>, selected: Int, onPick: (Int) -> Uni
                 Modifier.weight(1f).height(u.d(48)).clip(RoundedCornerShape(u.d(18)))
                     .background(if (on) Accent else Color.Transparent)
                     .border(if (focused) u.d(3) else u.d(0), Accent, RoundedCornerShape(u.d(18)))
-                    .clickable(interactionSource = interaction) { onPick(i) },
+                    .clickable(interactionSource = interaction, indication = LocalIndication.current) { onPick(i) },
                 contentAlignment = Alignment.Center,
             ) {
                 Text(label, color = if (on) Color(0xFF1A1330) else Ink, fontSize = u.t(19), fontWeight = FontWeight.Medium)
@@ -302,7 +304,7 @@ private fun LinkCard(title: String, detail: String?, onClick: () -> Unit, modifi
     Row(
         modifier.heightIn(min = u.d(72)).clip(RoundedCornerShape(u.d(20))).background(Glass)
             .border(if (focused) u.d(3) else u.d(0), Accent, RoundedCornerShape(u.d(20)))
-            .clickable(interactionSource = interaction, onClick = onClick)
+            .clickable(interactionSource = interaction, indication = LocalIndication.current, onClick = onClick)
             .padding(horizontal = u.d(24)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -473,7 +475,7 @@ private fun AdvancedPage(state: UiState, settings: Settings, two: Boolean, canOv
                                     Modifier.height(u.d(44)).clip(RoundedCornerShape(50))
                                         .background(if (on) Accent else Color.White.copy(alpha = 0.08f))
                                         .border(if (focused) u.d(3) else u.d(0), Accent, RoundedCornerShape(50))
-                                        .clickable(interactionSource = interaction, enabled = settings.speechKey.isNotEmpty()) { settings.voice = v; changed(false) }
+                                        .clickable(interactionSource = interaction, indication = LocalIndication.current, enabled = settings.speechKey.isNotEmpty()) { settings.voice = v; changed(false) }
                                         .padding(horizontal = u.d(16)),
                                     contentAlignment = Alignment.Center,
                                 ) { Text(v, color = if (on) Color(0xFF1A1330) else Ink, fontSize = u.t(17)) }
