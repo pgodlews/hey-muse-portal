@@ -77,6 +77,10 @@ Sounds (app/src/main/res/raw)
   None of those recordings is in this repository. core/wake/testdata holds two lines said by SVOX
   Pico, for the tests.
 
+Noise handshake test vector (core/muse/testdata/noise_xx_25519_aesgcm_sha256.json, not shipped in the app)
+  The Noise_XX_25519_AESGCM_SHA256 vector from cacophony (github.com/haskell-cryptography/cacophony,
+  vectors/cacophony.txt), which that project gives to the public domain.
+
 Go modules compiled into the app (through gomobile)
   github.com/zserge/microwakeword — MIT License, Copyright (c) 2025 Serge Zaitsev
   github.com/flynn/noise — BSD 3-Clause License, Copyright (c) 2015 Prime Directive, Inc.
