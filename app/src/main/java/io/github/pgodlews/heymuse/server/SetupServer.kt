@@ -12,13 +12,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.json.JSONObject
-import java.io.BufferedReader
-import java.io.InputStreamReader
+import java.io.BufferedInputStream
 import java.io.OutputStream
 import java.net.ServerSocket
 import java.net.Socket
-import java.net.URLDecoder
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 
 class SetupServer(
     private val context: Context,
@@ -28,11 +27,14 @@ class SetupServer(
     companion object {
         private const val TAG = "HeyMuseSetupServer"
         const val DEFAULT_PORT = 8080
+        // One phone browser needs a few connections; more than this is not a setup.
+        private const val MAX_CLIENTS = 8
     }
 
     private val scope = CoroutineScope(Dispatchers.IO + Job())
     private var serverSocket: ServerSocket? = null
     private var serverJob: Job? = null
+    private val activeClients = AtomicInteger(0)
 
     val sessionToken: String = UUID.randomUUID().toString()
     private var actualPort: Int = DEFAULT_PORT
@@ -72,7 +74,18 @@ class SetupServer(
                 while (isActive) {
                     try {
                         val client = ss.accept()
-                        scope.launch { handleClient(client) }
+                        if (activeClients.incrementAndGet() > MAX_CLIENTS) {
+                            activeClients.decrementAndGet()
+                            try { client.close() } catch (_: Exception) {}
+                            continue
+                        }
+                        scope.launch {
+                            try {
+                                handleClient(client)
+                            } finally {
+                                activeClients.decrementAndGet()
+                            }
+                        }
                     } catch (e: Exception) {
                         if (!ss.isClosed) {
                             Log.w(TAG, "Socket accept error: ${e.message}")
@@ -103,37 +116,16 @@ class SetupServer(
     private fun handleClient(socket: Socket) {
         try {
             socket.soTimeout = 10000
-            val reader = BufferedReader(InputStreamReader(socket.getInputStream()))
+            // The request arrives before the token can be checked, so its size and duration are bounded.
+            val input = BufferedInputStream(socket.getInputStream())
             val out = socket.getOutputStream()
+            val deadline = System.nanoTime() + HttpRequestReader.MAX_REQUEST_NANOS
 
-            val requestLine = reader.readLine() ?: return
-            val parts = requestLine.split(" ")
-            if (parts.size < 2) return
-
-            val method = parts[0]
-            val fullPath = parts[1]
-
-            val pathParts = fullPath.split("?", limit = 2)
-            val path = pathParts[0]
-            val queryMap = mutableMapOf<String, String>()
-            if (pathParts.size > 1) {
-                for (param in pathParts[1].split("&")) {
-                    val kv = param.split("=", limit = 2)
-                    if (kv.isNotEmpty()) {
-                        queryMap[kv[0]] = if (kv.size > 1) URLDecoder.decode(kv[1], "UTF-8") else ""
-                    }
-                }
-            }
-
-            var contentLength = 0
-            var line: String?
-            while (reader.readLine().also { line = it } != null) {
-                if (line.isNullOrBlank()) break
-                val lower = line!!.lowercase()
-                if (lower.startsWith("content-length:")) {
-                    contentLength = lower.substringAfter(":").trim().toIntOrNull() ?: 0
-                }
-            }
+            val head = HttpRequestReader.readHead(input, deadline) ?: return
+            val method = head.method
+            val path = head.path
+            val queryMap = head.query
+            val contentLength = head.contentLength
 
             val reqToken = queryMap["token"]
             if (reqToken != sessionToken) {
@@ -150,18 +142,12 @@ class SetupServer(
                 }
 
                 method == "POST" && path == "/api/setup" -> {
-                    if (contentLength > 65536) {
+                    if (contentLength < 0 || contentLength > HttpRequestReader.MAX_BODY_BYTES) {
                         sendResponse(out, 413, "text/plain", "Payload Too Large")
                         return
                     }
-                    val bodyChars = CharArray(contentLength)
-                    var readTotal = 0
-                    while (readTotal < contentLength) {
-                        val read = reader.read(bodyChars, readTotal, contentLength - readTotal)
-                        if (read == -1) break
-                        readTotal += read
-                    }
-                    val body = String(bodyChars, 0, readTotal)
+                    // Content-Length counts bytes: a name with letters outside ASCII is longer in bytes.
+                    val body = HttpRequestReader.readBody(input, contentLength, deadline)
                     val json = JSONObject(body)
 
                     val sdkToken = json.optString("sdkToken", "").trim()
@@ -212,6 +198,7 @@ class SetupServer(
             400 -> "Bad Request"
             403 -> "Forbidden"
             404 -> "Not Found"
+            413 -> "Payload Too Large"
             else -> "Error"
         }
         val headers = "HTTP/1.1 $code $statusMsg\r\n" +
