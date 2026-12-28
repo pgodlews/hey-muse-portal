@@ -2,6 +2,7 @@ package wake
 
 import (
 	"encoding/binary"
+	"math"
 	"os"
 	"testing"
 )
@@ -57,5 +58,19 @@ func TestModelIsRewrittenWhenItDiffers(t *testing.T) {
 	}
 	if _, err := New(dir, 0); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A cutoff that is not a number is no cutoff: nothing is ever above it, so the wake word would
+// never be heard again. It gets the default, as every other value out of range does.
+func TestACutoffThatIsNotANumberIsTheDefault(t *testing.T) {
+	for _, cutoff := range []float64{math.NaN(), math.Inf(1), math.Inf(-1), -0.5, 1, 7} {
+		d, err := New(t.TempDir(), cutoff)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := heard(t, d, clip(t, "hey_muse.pcm")); n != 1 {
+			t.Errorf("with a cutoff of %v it woke %d times", cutoff, n)
+		}
 	}
 }

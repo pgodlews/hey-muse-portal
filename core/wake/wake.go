@@ -41,9 +41,10 @@ var DefaultCutoff, window, step = func() (float64, int, int) {
 type Detector struct{ d *microwakeword.Detector }
 
 // New writes the model into dir, where the engine reads it from, and loads it with the cutoff given;
-// zero is DefaultCutoff.
+// zero is DefaultCutoff, and so is anything else that is not between 0 and 1.
 func New(dir string, cutoff float64) (*Detector, error) {
-	if cutoff <= 0 || cutoff >= 1 {
+	// Written this way round so that NaN, which is neither too low nor too high, is caught too.
+	if !(cutoff > 0 && cutoff < 1) {
 		cutoff = DefaultCutoff
 	}
 	path := filepath.Join(dir, "hey_muse.tflite")
