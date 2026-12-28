@@ -180,6 +180,9 @@ object Assistant {
     /** Whether the screen is showing, so a wake word knows whether to bring it up. */
     @Volatile var visible = false
 
+    /** The screen came to the front over another app that was playing, and goes back sooner. Main thread. */
+    var coversMedia = false
+
     private var started = false
 
     fun start(ctx: Context) {
@@ -708,9 +711,13 @@ object Assistant {
             Log.w(TAG, "cannot bring to front: missing overlay permission")
             return
         }
+        if (!visible) coversMedia = otherMediaPlaying(context)
         runCatching {
+            // NO_USER_ACTION: without it Android tells the app in front that its user has left, as for the
+            // Home button, and an AirPlay receiver then ends the session.
             context.startActivity(Intent(context, MainActivity::class.java).addFlags(
-                Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                    Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_NO_USER_ACTION
             ))
         }.onFailure { Log.w(TAG, "could not come to the front", it) }
     }
@@ -916,9 +923,9 @@ object Assistant {
         override fun ring(kind: String, label: String) {
             val what = (if (kind == "alarm") "Alarm" else "Timer") + if (label.isNotEmpty()) ": $label" else ""
             main.post {
+                bringToFront() // Before the ring is heard: it looks at whether anything is playing.
                 ringer?.start()
                 _state.update { it.copy(ringing = what) }
-                bringToFront()
             }
         }
 

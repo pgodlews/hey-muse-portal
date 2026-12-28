@@ -69,3 +69,13 @@ internal fun otherMediaPlaying(context: Context): Boolean =
  * always may; what Muse sends by itself waits while another app is playing ([otherMedia]).
  */
 internal fun mayInterrupt(askedFor: Boolean, otherMedia: Boolean): Boolean = askedFor || !otherMedia
+
+/** Nothing is going on: no turn, no call, no ring. */
+internal fun resting(phase: Phase, ringing: Boolean): Boolean = phase == Phase.IDLE && !ringing
+
+/** How long the screen stays in front once nothing goes on: briefly when it covers another app's film. */
+internal fun dismissDelayMs(coversMedia: Boolean): Long =
+    if (coversMedia) DISMISS_OVER_MEDIA_MS else DISMISS_MS
+
+internal const val DISMISS_MS = 10_000L
+internal const val DISMISS_OVER_MEDIA_MS = 3_000L

@@ -63,18 +63,14 @@ class MainActivity : ComponentActivity() {
         avatar = Avatar.load(this)
 
         lifecycleScope.launch {
-            var prevPhase = Phase.IDLE
+            var wasResting = true
             Assistant.state.collect { s ->
-                if (s.ringing != null) {
-                    cancelAutoDismiss()
-                } else if (s.phase == Phase.IDLE) {
-                    if (prevPhase == Phase.SPEAKING || prevPhase == Phase.LISTENING) {
-                        scheduleAutoDismiss()
-                    }
-                } else {
-                    cancelAutoDismiss()
+                val resting = resting(s.phase, s.ringing != null)
+                if (resting != wasResting) {
+                    if (resting) scheduleAutoDismiss() else cancelAutoDismiss()
+                    applyKeepScreenOn(resting)
                 }
-                prevPhase = s.phase
+                wasResting = resting
             }
         }
 
@@ -152,6 +148,7 @@ class MainActivity : ComponentActivity() {
         super.onUserInteraction()
         cancelAutoDismiss()
         if (!showSettings && Assistant.state.value.phase == Phase.IDLE && Assistant.state.value.ringing == null) {
+            Assistant.coversMedia = false // Somebody is using this screen now.
             scheduleAutoDismiss()
         }
     }
@@ -162,11 +159,12 @@ class MainActivity : ComponentActivity() {
         dismissRunnable = Runnable {
             val current = Assistant.state.value
             if (!showSettings && current.phase == Phase.IDLE && current.ringing == null) {
-                Log.i("HeyMuse", "Inactivity timeout (10s) reached; moving to background")
+                Log.i("HeyMuse", "nothing going on; moving to the background")
+                Assistant.coversMedia = false
                 moveTaskToBack(true)
             }
         }
-        handler.postDelayed(dismissRunnable!!, AUTO_DISMISS_DELAY_MS)
+        handler.postDelayed(dismissRunnable!!, dismissDelayMs(Assistant.coversMedia))
     }
 
     private fun cancelAutoDismiss() {
@@ -176,8 +174,9 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun applyKeepScreenOn() {
-        if (Assistant.settings.keepScreenOn) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    /** The screen saver stays away from a turn, a call and a ring, whatever the setting. */
+    private fun applyKeepScreenOn(resting: Boolean = Assistant.state.value.let { resting(it.phase, it.ringing != null) }) {
+        if (Assistant.settings.keepScreenOn || !resting) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
@@ -199,10 +198,6 @@ class MainActivity : ComponentActivity() {
         runCatching {
             startActivity(Intent(AndroidSettings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
         }
-    }
-
-    companion object {
-        const val AUTO_DISMISS_DELAY_MS = 10_000L
     }
 }
 

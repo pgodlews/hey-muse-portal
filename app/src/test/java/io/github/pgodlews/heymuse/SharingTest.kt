@@ -48,6 +48,18 @@ class SharingTest {
     }
 
     @Test
+    fun `a turn or a ring is not rest`() {
+        assertTrue(resting(Phase.IDLE, ringing = false))
+        assertFalse(resting(Phase.IDLE, ringing = true))
+        assertFalse(resting(Phase.THINKING, ringing = false))
+    }
+
+    @Test
+    fun `a covered film comes back sooner`() {
+        assertTrue(dismissDelayMs(coversMedia = true) < dismissDelayMs(coversMedia = false))
+    }
+
+    @Test
     fun `only what was asked for interrupts another app`() {
         assertTrue(mayInterrupt(askedFor = true, otherMedia = true))
         assertTrue(mayInterrupt(askedFor = false, otherMedia = false))

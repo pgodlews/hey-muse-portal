@@ -52,7 +52,8 @@ is.
   app's device list.
 - **Keeps listening in the background,** starts when the Portal starts, brings itself to the front
   and requests system-wide audio focus when it hears "Hey Muse" (muting/ducking background media),
-  and automatically returns to the background after 10 seconds of idle inactivity.
+  and automatically returns to the background after 10 seconds of idle inactivity, or 3 seconds when
+  another app was playing behind it.
 - **Your Muse on the screen,** as you made it in the Muse app: its picture and the app's animations
   (idle, working, waiting), fetched from your own Muse and kept only on your Portal.
 - **Fits every Portal:** sizes follow the screen, so the same app works on a Portal+, Portal, Portal
