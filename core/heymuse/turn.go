@@ -69,8 +69,17 @@ func (a *App) CancelTurn() {
 }
 
 func (a *App) ask(in muse.AskInput) int {
-	a.CancelTurn()
+	// The open turn is ended and this one takes its place under one hold of the lock. Two asks at
+	// once would otherwise both find no turn open, and the first one's turn would be left where
+	// nothing could cancel it. A turn takes itself out of a.turn before its done closes.
 	a.mu.Lock()
+	for a.turn != nil {
+		open := a.turn
+		a.mu.Unlock()
+		open.cancel()
+		<-open.done
+		a.mu.Lock()
+	}
 	a.turnID++
 	id := a.turnID
 	var c *muse.Client
