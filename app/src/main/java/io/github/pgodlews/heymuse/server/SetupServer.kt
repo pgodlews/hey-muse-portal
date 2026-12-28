@@ -1,6 +1,7 @@
 package io.github.pgodlews.heymuse.server
 
 import android.content.Context
+import android.os.SystemClock
 import android.util.Log
 import heymuse.Heymuse
 import io.github.pgodlews.heymuse.Assistant
@@ -8,6 +9,7 @@ import io.github.pgodlews.heymuse.Settings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
@@ -27,17 +29,21 @@ class SetupServer(
 ) {
     companion object {
         private const val TAG = "HeyMuseSetupServer"
+        private const val SCAN_AGAIN = "Open Set from phone on the Portal again and scan the new code."
         const val DEFAULT_PORT = 8080
         // One phone browser needs a few connections; more than this is not a setup.
         private const val MAX_CLIENTS = 8
+        /** Long enough to fetch a token from gadgets.muse.ai, and no longer: as long as pairing. */
+        private const val LIFETIME_MS = 10 * 60_000L
     }
 
     private val scope = CoroutineScope(Dispatchers.IO + Job())
     private var serverSocket: ServerSocket? = null
     private var serverJob: Job? = null
+    private var timeoutJob: Job? = null
     private val activeClients = AtomicInteger(0)
 
-    val sessionToken: String = UUID.randomUUID().toString()
+    private val session = SetupSession(UUID.randomUUID().toString(), LIFETIME_MS) { SystemClock.elapsedRealtime() }
     private var actualPort: Int = DEFAULT_PORT
 
     private val _statusText = MutableStateFlow("Waiting for scan...")
@@ -46,9 +52,13 @@ class SetupServer(
     private val _isConfigSaved = MutableStateFlow(false)
     val isConfigSaved: StateFlow<Boolean> = _isConfigSaved
 
+    private val _isStopped = MutableStateFlow(false)
+    /** The server is gone: the dialog closed, or the time ran out. */
+    val isStopped: StateFlow<Boolean> = _isStopped
+
     fun getUrl(): String? {
         val ip = NetworkUtils.getLocalIpAddress(context) ?: return null
-        return "http://$ip:$actualPort/?token=$sessionToken"
+        return "http://$ip:$actualPort/?token=${session.token}"
     }
 
     fun start(): Boolean {
@@ -71,6 +81,11 @@ class SetupServer(
             serverSocket = ss
             Log.i(TAG, "SetupServer started on port $actualPort")
 
+            timeoutJob = scope.launch {
+                delay(LIFETIME_MS)
+                Log.i(TAG, "nobody finished the setup in time")
+                stop()
+            }
             serverJob = scope.launch {
                 while (isActive) {
                     try {
@@ -103,6 +118,8 @@ class SetupServer(
     }
 
     fun stop() {
+        session.finish()
+        timeoutJob?.cancel()
         try {
             serverJob?.cancel()
             serverSocket?.close()
@@ -110,6 +127,7 @@ class SetupServer(
             Log.w(TAG, "Error closing server socket: ${e.message}")
         } finally {
             serverSocket = null
+            _isStopped.value = true
             Log.i(TAG, "SetupServer stopped")
         }
     }
@@ -128,9 +146,17 @@ class SetupServer(
             val queryMap = head.query
             val contentLength = head.contentLength
 
-            val reqToken = queryMap["token"]
-            if (reqToken != sessionToken) {
-                sendResponse(out, 403, "text/plain", "Forbidden: Invalid or missing session token.")
+            val refusal = when (session.admit(queryMap["token"], socket.inetAddress?.hostAddress ?: "")) {
+                SetupSession.Answer.OK -> null
+                SetupSession.Answer.BAD_TOKEN -> "Invalid or missing session token."
+                SetupSession.Answer.OTHER_DEVICE -> {
+                    Log.w(TAG, "a second device used the setup link; refused")
+                    "Another device has already opened this setup. $SCAN_AGAIN"
+                }
+                SetupSession.Answer.OVER -> "This setup is over. $SCAN_AGAIN"
+            }
+            if (refusal != null) {
+                refuse(out, 403, method, refusal)
                 return
             }
 
@@ -144,7 +170,7 @@ class SetupServer(
 
                 method == "POST" && path == "/api/setup" -> {
                     if (contentLength < 0 || contentLength > HttpRequestReader.MAX_BODY_BYTES) {
-                        sendResponse(out, 413, "text/plain", "Payload Too Large")
+                        refuse(out, 413, method, "The form is too large.")
                         return
                     }
                     // Content-Length counts bytes: a name with letters outside ASCII is longer in bytes.
@@ -162,8 +188,12 @@ class SetupServer(
                     // The page never shows the saved key, so an empty field keeps it, but only for the
                     // server it was entered for.
                     if (speechKey.isEmpty() && settings.speech.let { it.key.isNotEmpty() && it.with(speechBase, null).key.isEmpty() }) {
-                        val message = "The speech endpoint is on another server. Enter the speech key for it as well."
-                        sendResponse(out, 409, "application/json", JSONObject().put("message", message).toString())
+                        refuse(out, 409, method, "The speech endpoint is on another server. Enter the speech key for it as well.")
+                        return
+                    }
+                    // The form can be sent once.
+                    if (!session.finish()) {
+                        refuse(out, 403, method, "This setup is over. $SCAN_AGAIN")
                         return
                     }
 
@@ -186,6 +216,8 @@ class SetupServer(
 
                     val resJson = JSONObject().put("status", "ok").put("message", "Configuration saved!").toString()
                     sendResponse(out, 200, "application/json", resJson)
+                    // Nothing more to serve. The dialog stays a moment to say that it worked.
+                    try { serverSocket?.close() } catch (_: Exception) {}
                 }
 
                 else -> {
@@ -197,6 +229,12 @@ class SetupServer(
         } finally {
             try { socket.close() } catch (_: Exception) {}
         }
+    }
+
+    /** Says no in the form the caller reads: the page's script wants JSON, a browser plain text. */
+    private fun refuse(out: OutputStream, code: Int, method: String, message: String) {
+        if (method == "POST") sendResponse(out, code, "application/json", JSONObject().put("message", message).toString())
+        else sendResponse(out, code, "text/plain; charset=utf-8", message)
     }
 
     private fun sendResponse(out: OutputStream, code: Int, contentType: String, content: String) {
@@ -376,6 +414,7 @@ class SetupServer(
             <div class="header">
                 <h1>Hey Muse for Portal</h1>
                 <p>Configure from your phone over local Wi-Fi</p>
+                <p>This page is not encrypted: use it only on a Wi-Fi network you trust.</p>
             </div>
 
             <form id="setupForm" onsubmit="handleSave(event)">
@@ -455,7 +494,6 @@ $voiceOptions
             btn.textContent = 'Saving...';
 
             const payload = {
-                token: token,
                 sdkToken: document.getElementById('sdkToken').value.trim(),
                 voice: document.getElementById('voice').value,
                 speechKey: document.getElementById('speechKey').value.trim(),
@@ -481,7 +519,7 @@ $voiceOptions
                     btn.textContent = 'Save to Portal';
                 }
             } catch (err) {
-                alert('Connection error: ' + err.message);
+                alert('The Portal did not answer. If its QR code is gone, open Set from phone on it again and scan the new one.');
                 btn.disabled = false;
                 btn.textContent = 'Save to Portal';
             }

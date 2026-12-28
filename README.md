@@ -92,6 +92,14 @@ The easiest way to configure your SDK token and cloud voice settings is from you
 2. Scan the displayed QR code with your phone camera.
 3. Paste your SDK token and speech key in the phone's browser form and tap **Save to Portal**.
 
+The setup page is **plain HTTP, not encrypted**. A sideloaded app cannot get a certificate that phones
+trust, so anyone who can listen to the traffic on your Wi-Fi while you save can read the SDK token and
+the speech key you type. Use it only on a network where you trust everyone, and use adb over USB or the
+Portal's own keyboard otherwise. What limits the risk: the page never shows secrets that are already
+saved; the QR code works for the first device that opens it, for one save, and for 10 minutes at most;
+and the page is gone as soon as you save, close the code or leave the app. None of that stops someone
+who is listening at that moment. If you think someone was, make a new SDK token and speech key.
+
 Alternatively, hand over your SDK token with adb, which also beats typing it on the Portal's keyboard:
 
 ```sh
