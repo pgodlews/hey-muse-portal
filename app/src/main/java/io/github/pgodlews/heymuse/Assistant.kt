@@ -238,6 +238,7 @@ object Assistant {
         app?.stop()
         app = null
         phase = Phase.IDLE
+        AudioFocus.abandon()
         _state.update { it.copy(phase = Phase.IDLE, level = 0f) }
     }
 
@@ -495,9 +496,7 @@ object Assistant {
     private fun toIdle() {
         phase = Phase.IDLE
         resetWake.set(true)
-        if (ringer?.ringing != true) {
-            AudioFocus.abandon()
-        }
+        AudioFocus.abandon()
         _state.update { it.copy(phase = Phase.IDLE, level = 0f) }
     }
 
@@ -718,7 +717,6 @@ object Assistant {
 
     fun stopRinging() {
         ringer?.stop()
-        if (phase == Phase.IDLE) AudioFocus.abandon()
         _state.update { it.copy(ringing = null) }
     }
 
@@ -769,6 +767,7 @@ object Assistant {
     fun testVoice() {
         if (phase != Phase.IDLE) return
         phase = Phase.SPEAKING
+        AudioFocus.request()
         _state.update { it.copy(phase = Phase.SPEAKING) }
         say("Hi, I'm Muse. This is how I sound on your Portal.", again = false)
     }
@@ -814,6 +813,7 @@ object Assistant {
             main.post {
                 if (!ours(turn)) return@post
                 phase = Phase.SPEAKING
+                AudioFocus.request() // A question from the screen has not asked for it yet.
                 _state.update { it.copy(phase = Phase.SPEAKING, answer = text, answerIsProblem = false) }
                 say(text, again = true)
             }
@@ -823,6 +823,7 @@ object Assistant {
             main.post {
                 if (!ours(turn)) return@post
                 phase = Phase.SPEAKING
+                AudioFocus.request() // A question from the screen has not asked for it yet.
                 _state.update { it.copy(phase = Phase.SPEAKING, answer = text, answerIsProblem = false) }
                 playAnswer(text, mp3)
             }

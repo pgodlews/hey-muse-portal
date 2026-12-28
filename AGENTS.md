@@ -39,6 +39,7 @@ app/src/main/java/io/github/pgodlews/heymuse/
   Voice.kt                  cloud voice with built-in fallback, AudioTrack playback
   Pico.kt + cpp/pico_jni.c  SVOX Pico, the built-in voice
   BlePeripheral.kt          the Muse setup GATT service (heymuse.Peripheral)
+  Sharing.kt                sharing the Portal with other apps that play: who holds audio focus, who may interrupt
   Sound.kt                  clips (chime, ring), the media-stream volume
   Avatar.kt                 Muse's character from owner-made sprite sheets
   MyMuse.kt                 the owner's own avatar clips, and Muse's live picture in a video call

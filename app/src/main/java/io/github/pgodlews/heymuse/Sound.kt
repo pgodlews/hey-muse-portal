@@ -10,12 +10,12 @@ import android.util.Log
 import kotlin.concurrent.thread
 import kotlin.math.roundToInt
 
-/** Manages system-wide audio focus so Hey Muse mutes/ducks background music/videos while listening or speaking. */
+/** The room to itself: other apps' music and film sound stop while Hey Muse listens, speaks or rings. */
 object AudioFocus {
     private const val TAG = "HeyMuseFocus"
     private var manager: AudioManager? = null
-    private var request: AudioFocusRequest? = null
-    private var hasFocus = false
+    private var current: AudioFocusRequest? = null
+    private val holders = FocusHolders()
 
     fun init(context: Context) {
         if (manager == null) {
@@ -23,11 +23,24 @@ object AudioFocus {
         }
     }
 
+    /** Takes the focus for [who], who must [abandon] it. Asking twice is harmless. */
     @Synchronized
-    fun request(): Boolean {
-        val am = manager ?: return false
-        if (hasFocus) return true
-        val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+    fun request(who: FocusHolder = FocusHolder.TURN) {
+        if (holders.hold(who)) ask()
+    }
+
+    @Synchronized
+    fun abandon(who: FocusHolder = FocusHolder.TURN) {
+        if (!holders.release(who)) return
+        current?.let { manager?.abandonAudioFocusRequest(it) }
+        current = null
+        Log.i(TAG, "gave the audio focus back")
+    }
+
+    private fun ask() {
+        val am = manager ?: return
+        lateinit var mine: AudioFocusRequest
+        mine = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_ASSISTANT)
@@ -35,29 +48,21 @@ object AudioFocus {
                     .build()
             )
             .setAcceptsDelayedFocusGain(false)
-            .setOnAudioFocusChangeListener { change ->
-                Log.d(TAG, "Audio focus changed: $change")
-                if (change == AudioManager.AUDIOFOCUS_LOSS) {
-                    synchronized(this) { hasFocus = false }
-                }
-            }
+            .setOnAudioFocusChangeListener { change -> changed(mine, change) }
             .build()
-        request = req
-        val res = am.requestAudioFocus(req)
-        hasFocus = (res == AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
-        Log.i(TAG, "Requested audio focus (exclusive): granted=$hasFocus")
-        return hasFocus
+        current = mine
+        val granted = am.requestAudioFocus(mine) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        holders.asked(granted)
+        Log.i(TAG, "asked for the audio focus: granted=$granted")
     }
 
     @Synchronized
-    fun abandon() {
-        val am = manager ?: return
-        val req = request ?: return
-        if (hasFocus) {
-            am.abandonAudioFocusRequest(req)
-            hasFocus = false
-            request = null
-            Log.i(TAG, "Abandoned audio focus")
+    private fun changed(from: AudioFocusRequest, change: Int) {
+        Log.d(TAG, "audio focus changed: $change")
+        // Lost for a moment, it comes back by itself; lost for good, another player has started.
+        if (from === current && change == AudioManager.AUDIOFOCUS_LOSS) {
+            current = null
+            if (holders.lost()) ask()
         }
     }
 }
@@ -141,7 +146,7 @@ class Ringer(private val context: Context) {
     @Synchronized
     fun start() {
         if (running != null) return
-        AudioFocus.request()
+        AudioFocus.request(FocusHolder.RING)
         val pcm = context.resources.openRawResource(R.raw.ring).use { it.readBytes() }
         running = thread(name = "ring") {
             val track = Sound.stream(Sound.CLIP_RATE)
@@ -159,8 +164,13 @@ class Ringer(private val context: Context) {
             } catch (_: Exception) {
             } finally {
                 track.release()
-                synchronized(this) { if (running === Thread.currentThread()) running = null }
-                AudioFocus.abandon()
+                synchronized(this) {
+                    // Stopped, the focus is given back already, and another ring may have it by now.
+                    if (running === Thread.currentThread()) {
+                        running = null
+                        AudioFocus.abandon(FocusHolder.RING)
+                    }
+                }
                 onEnded?.invoke()
             }
         }
@@ -171,7 +181,7 @@ class Ringer(private val context: Context) {
     fun stop(): Boolean {
         val was = running != null
         running = null
-        AudioFocus.abandon()
+        AudioFocus.abandon(FocusHolder.RING)
         return was
     }
 
