@@ -53,6 +53,10 @@ const (
 	defaultInvokeTimeout = 30 * time.Second
 )
 
+// MaxVoiceNote is the largest WAV file Ask takes as a voice note, in bytes: whoever records one
+// has to stop in time for it to fit.
+const MaxVoiceNote = maxVoiceNote
+
 // timing is every wait in the client, gathered so the tests can shrink them.
 type timing struct {
 	handshake  time.Duration

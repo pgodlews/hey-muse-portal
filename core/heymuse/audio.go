@@ -5,6 +5,7 @@ import (
 	"math"
 
 	"github.com/pgodlews/hey-muse-portal/core/endpoint"
+	"github.com/pgodlews/hey-muse-portal/core/muse"
 	"github.com/pgodlews/hey-muse-portal/core/wake"
 )
 
@@ -22,8 +23,13 @@ const (
 )
 
 const (
-	// maxUtterance is the longest question: 60 seconds, the most hey-muse ever sent.
-	maxUtterance = 60 * Rate
+	// wavHeader is how many bytes wavFile puts in front of the samples.
+	wavHeader = 44
+	// maxUtterance is the longest question, in samples: what fits in the largest voice note Muse
+	// is sent, a little over 19 seconds. Listen ends the turn there, so a question that runs on is
+	// asked as far as it got. Anything longer would be refused as too long once it was all said,
+	// and nothing of it asked.
+	maxUtterance = (muse.MaxVoiceNote - wavHeader) / 2
 	// giveUpAfter is how long nothing at all may be said before the turn is dropped.
 	giveUpAfter = 6 * Rate
 )
@@ -88,7 +94,8 @@ func (e *Ears) Listen(pcm []byte) int {
 		e.Begin()
 	}
 	s := samplesOf(pcm)
-	e.heard = append(e.heard, s...)
+	// Never more than fits: the read that reaches the limit usually goes a little past it.
+	e.heard = append(e.heard, s[:min(len(s), maxUtterance-len(e.heard))]...)
 	for _, v := range s {
 		e.sum += float64(v) * float64(v)
 		if e.n++; e.n == endpoint.Window {
@@ -133,7 +140,7 @@ func bytesOf(samples []int16) []byte {
 // wavFile wraps 16 kHz 16-bit mono samples as the voice note Muse takes.
 func wavFile(samples []int16) []byte {
 	data := 2 * len(samples)
-	b := make([]byte, 0, 44+data)
+	b := make([]byte, 0, wavHeader+data)
 	b = append(b, "RIFF"...)
 	b = binary.LittleEndian.AppendUint32(b, uint32(36+data))
 	b = append(b, "WAVEfmt "...)
