@@ -30,7 +30,8 @@ import androidx.compose.ui.graphics.Color
  * The one screen: Muse's face, and behind the gear, the settings. Opening it starts the service,
  * which goes on listening after the screen is gone.
  *
- * Any app can start this activity, so it takes no settings from its intent: [AdbSetupActivity] does.
+ * Any app can start this activity, so in every build it takes nothing from its intent but the wish to
+ * be opened. What adb can set or start goes to [AdbSetupActivity].
  */
 class MainActivity : ComponentActivity() {
     private var showSettings by mutableStateOf(false)
@@ -57,7 +58,7 @@ class MainActivity : ComponentActivity() {
         MuseService.start(this)
         // The service starts the assistant on its own thread of events; the screen needs its settings now.
         Assistant.start(applicationContext)
-        takeExtras(intent)
+        noteIgnoredExtras(intent)
         askForMicrophone()
         avatar = Avatar.load(this)
 
@@ -129,7 +130,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        takeExtras(intent)
+        noteIgnoredExtras(intent)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setTurnScreenOn(true)
         }
@@ -180,14 +181,11 @@ class MainActivity : ComponentActivity() {
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
-    private fun takeExtras(intent: Intent?) {
+    /** Only a line in the log, for someone still using the adb command of an earlier version. */
+    private fun noteIgnoredExtras(intent: Intent?) {
         val extras = intent?.extras ?: return
-        if (BuildConfig.DEBUG && extras.containsKey("probe_voice")) {
-            Assistant.probeVoice(call = extras.getBoolean("probe_call", false))
-        }
-        if (BuildConfig.DEBUG && extras.containsKey("sync_avatar")) Assistant.syncAvatar()
-        if (AdbSetupActivity.SETTINGS.any { extras.containsKey(it) }) {
-            Log.w("HeyMuse", "settings in the intent ignored; over adb, send them to .AdbSetupActivity")
+        if ((AdbSetupActivity.SETTINGS + AdbSetupActivity.DEBUG_ACTIONS).any { extras.containsKey(it) }) {
+            Log.w("HeyMuse", "extras in the intent ignored; over adb, send them to .AdbSetupActivity")
         }
     }
 

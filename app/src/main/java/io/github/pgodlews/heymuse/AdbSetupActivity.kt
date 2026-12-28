@@ -17,8 +17,11 @@ import android.widget.Toast
  * With `--ez import_pairing true` it also takes a muse.json pushed to the app's external files, see
  * [Assistant.importPairing].
  *
+ * A debug build also takes `--ez probe_voice true` (with `--ez probe_call true` to ask about a call as
+ * well), see [Assistant.probeVoice], and `--ez sync_avatar true`, see [Assistant.syncAvatar].
+ *
  * The manifest asks its caller for android.permission.DUMP. The adb shell holds it and an ordinary
- * app cannot get it, so no other app on the Portal can change these. Do not take settings from the
+ * app cannot get it, so no other app on the Portal can use these. Do not act on the extras of the
  * intent of an activity without that permission. It has no screen of its own.
  */
 class AdbSetupActivity : Activity() {
@@ -27,6 +30,7 @@ class AdbSetupActivity : Activity() {
         takeSettings(intent)
         // Before MainActivity starts the core, which reads the pairing.
         if (intent.getBooleanExtra("import_pairing", false)) Assistant.importPairing(applicationContext)?.let { tell(it) }
+        if (BuildConfig.DEBUG) runDebugActions(intent)
         startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         finish()
     }
@@ -50,6 +54,17 @@ class AdbSetupActivity : Activity() {
         Assistant.settingsChanged()
     }
 
+    private fun runDebugActions(intent: Intent) {
+        val probe = intent.getBooleanExtra("probe_voice", false)
+        val avatar = intent.getBooleanExtra("sync_avatar", false)
+        if (!probe && !avatar) return
+        // Both need the core, which MainActivity would only start later: started here as it does.
+        MuseService.start(this)
+        Assistant.start(applicationContext)
+        if (probe) Assistant.probeVoice(call = intent.getBooleanExtra("probe_call", false))
+        if (avatar) Assistant.syncAvatar()
+    }
+
     private fun tell(text: String) {
         Log.w(TAG, text)
         Toast.makeText(applicationContext, text, Toast.LENGTH_LONG).show()
@@ -58,5 +73,7 @@ class AdbSetupActivity : Activity() {
     companion object {
         private const val TAG = "HeyMuse"
         val SETTINGS = listOf("sdk_token", "speech_key", "voice", "speech_base", "speech_model", "speech_style", "display_name")
+        /** What a debug build can be asked to do. */
+        val DEBUG_ACTIONS = listOf("probe_voice", "sync_avatar")
     }
 }

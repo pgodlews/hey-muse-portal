@@ -43,7 +43,7 @@ app/src/main/java/io/github/pgodlews/heymuse/
   MyMuse.kt                 the owner's own avatar clips, and Muse's live picture in a video call
   CallPlayer.kt, CallMedia.kt   call playback (half duplex), Opus and H.264 on MediaCodec
   MainActivity.kt, HomeScreen.kt, SettingsScreen.kt   the screen
-  AdbSetupActivity.kt       settings over adb; its permission keeps other apps out
+  AdbSetupActivity.kt       settings and debug actions over adb; its permission keeps other apps out
   MuseService.kt, BootReceiver.kt                     background listening, start on boot
 scripts/build-core.sh       gomobile bind → app/libs/heymuse-core.aar (Gradle's preBuild runs it)
 tools/muse-avatar/          makes the character's sprite sheets from the owner's own SDK checkout
@@ -62,6 +62,10 @@ tools/muse-avatar/          makes the character's sprite sheets from the owner's
   a test fixture or a release. Test data is made up.
 - **The character is Meta's.** Neither it nor the code that draws Meta's renderer belongs in this
   repository or the APK. `Avatar.kt` only plays sheets the owner made.
+- **Intents.** Any app can start `MainActivity`, so it acts on no extras, in debug builds too. What adb
+  can set or start goes to `AdbSetupActivity`, whose `DUMP` permission only the adb shell holds. Debug
+  builds take `--ez probe_voice true` (Muse answers aloud, report in logcat under `HeyMuseProbe`; add
+  `--ez probe_call true` to ask about a call too) and `--ez sync_avatar true` there.
 - **Tests.** `go test -race ./...` in `core/` must pass. The app has no instrumented tests; anything
   that can be decided without Android belongs in `core/` where it can be tested.
 
