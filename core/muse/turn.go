@@ -8,6 +8,7 @@ package muse
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 )
@@ -18,6 +19,8 @@ const (
 	maxPendingEvents = 256
 	maxReplyMessages = 32
 	maxReplyText     = 256 << 10
+	// maxAnsweredIDs is how many messages of earlier answers a session remembers (turn.earlier).
+	maxAnsweredIDs = 2 * maxReplyMessages
 )
 
 // chatEvent is one line of the chat stream. Fields are read loosely, because a field of the wrong
@@ -68,6 +71,9 @@ type turn struct {
 	pending   []chatEvent
 	oursSeen  bool
 	messages  []*replyMessage
+	// earlier are the messages that turns before this one took as their answers. An answer that
+	// was cut off goes on arriving, and whatever more comes of it is still not this turn's.
+	earlier []string
 	// busy is Muse saying it is still working, which holds the turn open through a pause.
 	busy      bool
 	heard     string
@@ -146,7 +152,7 @@ func (t *turn) apply(e chatEvent, afterAck bool) {
 
 	m := t.find(id)
 	if m == nil {
-		if e.Event == "delta.text_append" {
+		if e.Event == "delta.text_append" || (id != "" && slices.Contains(t.earlier, id)) {
 			return
 		}
 		parent := e.str("reply_to_message_id")

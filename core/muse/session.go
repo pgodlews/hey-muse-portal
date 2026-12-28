@@ -337,6 +337,9 @@ type session struct {
 	sub          *subscription
 	turn         *turn
 	registeredAt time.Time
+	// answered are the messages the turns so far took as their answers, the newest last, for the
+	// next turn to leave alone (turn.earlier).
+	answered []string
 
 	// ended closes when the session is over, which frees everything waiting on it.
 	ended chan struct{}
@@ -891,10 +894,17 @@ func (s *session) ask(ctx context.Context, in AskInput, on func(ReplyEvent)) (Re
 		s.mu.Unlock()
 		return Reply{}, ErrBusy
 	}
+	t.earlier = s.answered
 	s.turn = t
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
+		for _, m := range t.messages {
+			if m.id != "" {
+				s.answered = append(s.answered, m.id)
+			}
+		}
+		s.answered = s.answered[max(0, len(s.answered)-maxAnsweredIDs):]
 		s.turn = nil
 		s.mu.Unlock()
 	}()
