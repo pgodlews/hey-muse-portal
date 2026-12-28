@@ -168,6 +168,8 @@ object Assistant {
     @Volatile private var lastCallVoice = 0L
     /** When Muse last would not take a video call: voice-only calls for a while after. */
     private var videoDeclinedAt = 0L
+    /** Whether the call on now was ended from here, so that its end is not taken for a failure to start. */
+    @Volatile private var callHungUp = false
     private var avatarSyncedAt = 0L
 
     /** Whether the screen is showing, so a wake word knows whether to bring it up. */
@@ -303,6 +305,7 @@ object Assistant {
     /** Ends the call, if there is one. */
     fun hangUp() {
         if (!calling) return
+        callHungUp = true
         thread { app?.hangUp() }
         if (callId == 0L) endCall()
     }
@@ -318,6 +321,7 @@ object Assistant {
                     p.flush()
                     thread { app?.interruptCall() }
                 } else {
+                    callHungUp = true
                     thread { app?.hangUp() }
                     if (callId == 0L) endCall()
                 }
@@ -343,9 +347,10 @@ object Assistant {
         if (settings.conversation && status.online && !declinedLately) startCall() else listenForNote()
     }
 
-    private fun startCall() {
+    private fun startCall(allowVideo: Boolean = true) {
         val core = app ?: return listenForNote()
-        val video = settings.videoCall && System.currentTimeMillis() - videoDeclinedAt > CALL_RETRY_MS
+        val video = allowVideo && settings.videoCall && System.currentTimeMillis() - videoDeclinedAt > CALL_RETRY_MS
+        callHungUp = false
         voice?.stop()
         stopAnswerAudio()
         AudioFocus.request()
@@ -412,6 +417,7 @@ object Assistant {
             // A video call has no idle limit of its own on Muse's side: nobody talking for a while ends it.
             if (callVideo && System.currentTimeMillis() - lastCallVoice > VIDEO_IDLE_MS) {
                 Log.i(TAG, "nobody has spoken for a while, so the video call ends")
+                callHungUp = true
                 thread { app?.hangUp() }
                 lastCallVoice = System.currentTimeMillis()
             }
@@ -861,20 +867,24 @@ object Assistant {
                 if (!ourCall(call)) return@post
                 Log.i(TAG, "the call ended: $reason")
                 val wasVideo = callVideo
+                val hungUp = callHungUp
                 endCallHere()
                 _state.update { it.copy(inCall = false, videoCall = false) }
-                if (!live && wasVideo) {
-                    // Muse would not take a video call: a voice-only call instead.
-                    if (reason == Heymuse.CallDeclined) videoDeclinedAt = System.currentTimeMillis()
-                    phase = Phase.IDLE
-                    startCall()
-                } else if (!live) {
-                    if (reason == Heymuse.CallDeclined) callDeclinedAt = System.currentTimeMillis()
-                    // Ask the old way instead.
-                    phase = Phase.IDLE
-                    listenForNote()
-                } else {
-                    toIdle()
+                when (afterCall(live, wasVideo, hungUp)) {
+                    AfterCall.VOICE_CALL -> {
+                        // No video call, whether Muse would not take one or it could not be set up:
+                        // a voice-only call instead, and never another video call from here.
+                        if (reason == Heymuse.CallDeclined) videoDeclinedAt = System.currentTimeMillis()
+                        phase = Phase.IDLE
+                        startCall(allowVideo = false)
+                    }
+                    AfterCall.VOICE_NOTE -> {
+                        if (reason == Heymuse.CallDeclined) callDeclinedAt = System.currentTimeMillis()
+                        // Ask the old way instead.
+                        phase = Phase.IDLE
+                        listenForNote()
+                    }
+                    AfterCall.IDLE -> toIdle()
                 }
             }
         }
