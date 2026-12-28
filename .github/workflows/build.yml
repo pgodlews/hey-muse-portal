@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -26,13 +26,13 @@ jobs:
     runs-on: ubuntu-latest
     env:
       NDK_VERSION: 27.3.13750724
-      KEYSTORE_BASE64: ${{ secrets.HEYMUSE_KEYSTORE_BASE64 }}
-      # Job-wide: once HEYMUSE_KEYSTORE_PATH is set, every Gradle invocation needs the full signing config.
-      HEYMUSE_KEYSTORE_PASSWORD: ${{ secrets.HEYMUSE_KEYSTORE_PASSWORD }}
-      HEYMUSE_KEY_ALIAS: ${{ secrets.HEYMUSE_KEY_ALIAS }}
-      HEYMUSE_KEY_PASSWORD: ${{ secrets.HEYMUSE_KEY_PASSWORD }}
+      # Only whether there is a keystore: the secrets themselves go to the steps that need them.
+      HAS_KEYSTORE: ${{ secrets.HEYMUSE_KEYSTORE_BASE64 != '' }}
       # Releases happen only once the signing secrets are there.
       PUBLISH: ${{ secrets.HEYMUSE_KEYSTORE_BASE64 != '' && github.event_name == 'push' && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || startsWith(github.ref, 'refs/tags/v')) }}
+    outputs:
+      publish: ${{ steps.version.outputs.publish }}
+      version: ${{ steps.version.outputs.version }}
     steps:
       - name: Check out (full history and tags for versioning)
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -64,6 +64,12 @@ jobs:
         run: |
           scripts/version.sh | tee -a "$GITHUB_ENV"
 
+      - name: Tell the publish job
+        id: version
+        run: |
+          echo "publish=$PUBLISH" >> "$GITHUB_OUTPUT"
+          echo "version=$HEYMUSE_VERSION_NAME" >> "$GITHUB_OUTPUT"
+
       - name: Validate release tag
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
@@ -78,6 +84,11 @@ jobs:
 
       - name: Require signing secrets for published builds
         if: env.PUBLISH == 'true' || startsWith(github.ref, 'refs/tags/v')
+        env:
+          KEYSTORE_BASE64: ${{ secrets.HEYMUSE_KEYSTORE_BASE64 }}
+          HEYMUSE_KEYSTORE_PASSWORD: ${{ secrets.HEYMUSE_KEYSTORE_PASSWORD }}
+          HEYMUSE_KEY_ALIAS: ${{ secrets.HEYMUSE_KEY_ALIAS }}
+          HEYMUSE_KEY_PASSWORD: ${{ secrets.HEYMUSE_KEY_PASSWORD }}
         run: |
           missing=""
           [ -n "$KEYSTORE_BASE64" ] || missing="$missing HEYMUSE_KEYSTORE_BASE64"
@@ -89,19 +100,29 @@ jobs:
             exit 1
           fi
 
-      - name: Decode release keystore
-        if: env.KEYSTORE_BASE64 != ''
-        run: |
-          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
-          echo "HEYMUSE_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
-
       - name: Go core tests
         working-directory: core
         run: |
           go vet ./...
           go test -race ./...
 
+      # Before the keystore is there: with it, every Gradle run needs the full signing config.
+      - name: App unit tests
+        run: ./gradlew --no-daemon :app:testDebugUnitTest
+
+      - name: Decode release keystore
+        if: env.HAS_KEYSTORE == 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.HEYMUSE_KEYSTORE_BASE64 }}
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
+          echo "HEYMUSE_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+
       - name: Build APK
+        env:
+          HEYMUSE_KEYSTORE_PASSWORD: ${{ secrets.HEYMUSE_KEYSTORE_PASSWORD }}
+          HEYMUSE_KEY_ALIAS: ${{ secrets.HEYMUSE_KEY_ALIAS }}
+          HEYMUSE_KEY_PASSWORD: ${{ secrets.HEYMUSE_KEY_PASSWORD }}
         run: |
           mkdir -p dist
           if [ -n "${HEYMUSE_KEYSTORE_PATH:-}" ]; then
@@ -120,19 +141,32 @@ jobs:
           name: hey-muse-${{ env.HEYMUSE_VERSION_NAME }}
           path: dist/hey-muse.apk*
 
+  # On its own, so that the job that runs the build never holds a token that can write.
+  publish:
+    name: Publish release
+    needs: build
+    if: needs.build.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      HEYMUSE_VERSION_NAME: ${{ needs.build.outputs.version }}
+    steps:
+      - name: Download the APK this run built
+        run: gh run download "$GITHUB_RUN_ID" --name "hey-muse-$HEYMUSE_VERSION_NAME" --dir dist
+
       - name: Publish tagged release
-        if: env.PUBLISH == 'true' && startsWith(github.ref, 'refs/tags/v')
-        env:
-          GH_TOKEN: ${{ github.token }}
+        if: startsWith(github.ref, 'refs/tags/v')
         run: |
           gh release create "$GITHUB_REF_NAME" dist/hey-muse.apk dist/hey-muse.apk.sha256 \
             --verify-tag --generate-notes \
             --title "Hey Muse $GITHUB_REF_NAME"
 
       - name: Publish rolling latest pre-release
-        if: env.PUBLISH == 'true' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-        env:
-          GH_TOKEN: ${{ github.token }}
+        if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
         run: |
           gh release delete latest --cleanup-tag --yes || true
           gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/latest" > /dev/null 2>&1 || true
