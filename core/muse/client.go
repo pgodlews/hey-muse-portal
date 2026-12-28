@@ -15,6 +15,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"runtime"
 	"strings"
@@ -142,7 +143,7 @@ func New(cfg Config) (*Client, error) {
 	return &Client{
 		cfg:       cfg,
 		log:       cfg.Logger,
-		api:       apiClient{http: &http.Client{Transport: transport}, userAgent: userAgent},
+		api:       apiClient{http: &http.Client{Transport: transport, CheckRedirect: withinTheAPI}, userAgent: userAgent},
 		userAgent: userAgent,
 		commands:  commands,
 		// The VM knows these values from the SDK's Linux client. The family must never be
@@ -158,6 +159,33 @@ func New(cfg Config) (*Client, error) {
 		},
 		t: defaultTiming,
 	}, nil
+}
+
+// withinTheAPI stops a request to the API from following a redirect out of the API. Every such
+// request carries a token, and the standard client would send the Authorization header on to the
+// same host over plain HTTP, and the body of a refresh, the SDK token in it, on to any host a 307
+// names. On another host the header is dropped, so the request could not succeed anyway, and the
+// 401 a stranger answers with would be read as the pairing having been revoked. So a redirect is
+// followed only within the address the request was made to: the same scheme, host and port. One
+// that is not followed is a request that failed, to be tried again.
+func withinTheAPI(req *http.Request, via []*http.Request) error {
+	port := func(u *url.URL) string {
+		switch {
+		case u.Port() != "":
+			return u.Port()
+		case u.Scheme == "https":
+			return "443"
+		}
+		return "80"
+	}
+	from, to := via[0].URL, req.URL
+	switch {
+	case to.Scheme != from.Scheme || !strings.EqualFold(to.Hostname(), from.Hostname()) || port(to) != port(from):
+		return errors.New("muse: the API redirected to another address")
+	case len(via) >= 10:
+		return errors.New("muse: the API redirected too many times")
+	}
+	return nil
 }
 
 // State is the connection state right now.
