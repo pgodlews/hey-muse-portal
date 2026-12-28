@@ -3,6 +3,7 @@ package io.github.pgodlews.heymuse
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.Build
+import heymuse.Heymuse
 
 /**
  * What the owner chooses, kept in the app's private preferences. The Muse SDK token and the speech
@@ -118,6 +119,13 @@ class Settings(context: Context) {
     /** The voice that will actually speak: without a key there is no endpoint to ask. */
     val effectiveVoice: String
         get() = if (speechKey.isEmpty()) BUILT_IN else voice
+
+    /**
+     * Why the cloud voice that is set cannot be used, or empty: the address may have been saved by a
+     * version that did not check it. The core decides, and refuses the same address itself.
+     */
+    val speechProblem: String
+        get() = if (effectiveVoice == BUILT_IN) "" else Heymuse.speechBaseProblem(speechBase)
 
     companion object {
         const val BUILT_IN = "builtin"

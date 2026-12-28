@@ -31,7 +31,7 @@ core/                       Go module github.com/pgodlews/hey-muse-portal/core
   device/                   timers, alarms, volume, stop: what Muse may call ("portal.*" commands)
   wake/                     the "Hey Muse" microWakeWord model, embedded, run by zserge/microwakeword
   endpoint/                 when the speaker has finished (TECHO5's, unchanged)
-  speech/                   OpenAI-style /audio/speech client (24 kHz PCM)
+  speech/                   OpenAI-style /audio/speech client (24 kHz PCM), and which addresses it may use
 app/src/main/java/io/github/pgodlews/heymuse/
   Assistant.kt              the one owner: core, mic, voice, ring; the turn state machine; Host callbacks
   Mic.kt                    AudioRecord loop, privacy-switch/assistant silence detection, restarts

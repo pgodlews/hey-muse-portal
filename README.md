@@ -119,6 +119,12 @@ no `speech_key` comes with it, the app removes the saved key, and you enter the 
 Open **Muse Portal** (the app's name in the Portal's apps list), or start it with
 `adb shell am start -n io.github.pgodlews.heymuse/.MainActivity`.
 
+`speech_base` must start with `https://`. Only a server on your own network may use `http://`: its IP
+address (`http://192.168.1.20:8000/v1`), a `.local` name, or a name without dots. The app does not look a
+name up to find out, so `http://nas.lan` is refused; use its IP address. An `http://` address on the
+internet saved by an earlier version is not used any more: answers come in the built-in voice, the home
+screen shows **Cloud voice refused**, and **Settings → Advanced** says why.
+
 ### Free the microphone
 
 The Portal's own assistant has the microphone first. While "Hey Portal" or Alexa is talking, every

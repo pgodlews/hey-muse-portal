@@ -84,13 +84,13 @@ fun SettingsScreen(
     }
     var page by remember { mutableStateOf(Page.MAIN) }
     // Kept here, since the pages are made afresh after every change.
-    val keyDropped = remember { mutableStateOf(false) }
+    val speechNotice = remember { mutableStateOf("") }
     BackHandler(enabled = page != Page.MAIN) { page = Page.MAIN }
 
     val context = LocalContext.current
     var setupServer by remember { mutableStateOf<SetupServer?>(null) }
     fun phoneSetup() {
-        val server = SetupServer(context, settings) { changed(false) }
+        val server = SetupServer(context, settings) { speechNotice.value = ""; changed(false) }
         if (server.start()) setupServer = server
     }
     setupServer?.let { server ->
@@ -114,7 +114,7 @@ fun SettingsScreen(
                         when (page) {
                             Page.MAIN -> MainPage(state, settings, twoColumns, ::changed, onKeepScreenOn,
                                 openAdvanced = { page = Page.ADVANCED }, openAbout = { page = Page.ABOUT })
-                            Page.ADVANCED -> AdvancedPage(state, settings, twoColumns, canOverlay, onAllowOverlay, onKeepScreenOn, ::changed, ::phoneSetup, keyDropped)
+                            Page.ADVANCED -> AdvancedPage(state, settings, twoColumns, canOverlay, onAllowOverlay, onKeepScreenOn, ::changed, ::phoneSetup, speechNotice)
                             Page.ABOUT -> AboutPage(avatarLoaded, avatarPath)
                         }
                     }
@@ -387,12 +387,14 @@ private fun TimersAndAlarms(state: UiState) {
 
 // ---- Advanced ----
 
+private const val KEY_DROPPED = "The endpoint is on another server, so the saved speech key was removed. Enter the key for the new one."
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AdvancedPage(state: UiState, settings: Settings, two: Boolean, canOverlay: Boolean, onAllowOverlay: () -> Unit,
-                         onKeepScreenOn: () -> Unit, changed: (Boolean) -> Unit, phoneSetup: () -> Unit, keyDroppedState: MutableState<Boolean>) {
+                         onKeepScreenOn: () -> Unit, changed: (Boolean) -> Unit, phoneSetup: () -> Unit, speechNoticeState: MutableState<String>) {
     val u = LocalDims.current
-    var keyDropped by keyDroppedState
+    var speechNotice by speechNoticeState
     val s = state.status
     if (s.pairing) {
         PairingPanel(s)
@@ -452,14 +454,26 @@ private fun AdvancedPage(state: UiState, settings: Settings, two: Boolean, canOv
                         }
                     }
                 },
-                { Field("Endpoint", settings.speechBase, placeholder = "https://api.openai.com/v1") { keyDropped = settings.saveSpeech(base = it); changed(false) } },
-                { Field("Speech key", settings.speechKey, secret = true, placeholder = "sk-…") { settings.saveSpeech(key = it); keyDropped = false; changed(false) } },
+                {
+                    Field("Endpoint", settings.speechBase, placeholder = "https://api.openai.com/v1") {
+                        val problem = Heymuse.speechBaseProblem(it)
+                        if (problem.isNotEmpty()) {
+                            // Not saved, and what was typed stays in the field.
+                            speechNotice = "Not saved. $problem"
+                        } else {
+                            speechNotice = if (settings.saveSpeech(base = it)) KEY_DROPPED else ""
+                            changed(false)
+                        }
+                    }
+                },
+                { Field("Speech key", settings.speechKey, secret = true, placeholder = "sk-…") { settings.saveSpeech(key = it); speechNotice = ""; changed(false) } },
                 { Field("How to say it", settings.speechStyle, placeholder = "warmly, and not too fast") { settings.speechStyle = it; changed(false) } },
                 { Field("Model", settings.speechModel, placeholder = "gpt-4o-mini-tts") { settings.speechModel = it; changed(false) } },
                 { Row("Hear the voice") { SmallButton("Play") { Assistant.testVoice() } } },
             ))
-            if (keyDropped) Text("The endpoint is on another server, so the saved speech key was removed. Enter the key for the new one.",
-                color = Warning, fontSize = u.t(17))
+            // An address saved by an earlier version may be one that is refused now.
+            val notice = speechNotice.ifEmpty { settings.speechProblem }
+            if (notice.isNotEmpty()) Text(notice, color = Warning, fontSize = u.t(17))
         },
         right = {
             SectionTitle("This Portal")

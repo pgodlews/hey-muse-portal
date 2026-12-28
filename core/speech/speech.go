@@ -31,7 +31,7 @@ var Voices = []string{"alloy", "ash", "ballad", "coral", "echo", "fable", "nova"
 
 // Client is one endpoint and the voice asked of it.
 type Client struct {
-	Base  string // like https://api.openai.com/v1; empty is DefaultBase
+	Base  string // like https://api.openai.com/v1; empty is DefaultBase. CheckBase says which may be used
 	Key   string // bearer token
 	Model string // empty is DefaultModel
 	Voice string // empty is DefaultVoice
@@ -51,7 +51,7 @@ func (c Client) Speak(ctx context.Context, text string, out func(samples []int16
 	if c.Key == "" {
 		return errors.New("speech: no key")
 	}
-	base := strings.TrimRight(c.Base, "/")
+	base := strings.TrimRight(strings.TrimSpace(c.Base), "/")
 	if base == "" {
 		base = DefaultBase
 	}
@@ -70,6 +70,10 @@ func (c Client) Speak(ctx context.Context, text string, out func(samples []int16
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/audio/speech", bytes.NewReader(raw))
 	if err != nil {
+		return errNotAnAddress
+	}
+	// Here as well as where an address is entered: one saved by an earlier version was never checked.
+	if err := checkURL(req.URL); err != nil {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
@@ -78,7 +82,9 @@ func (c Client) Speak(ctx context.Context, text string, out func(samples []int16
 	if hc == nil {
 		hc = client
 	}
-	resp, err := hc.Do(req)
+	guarded := *hc
+	guarded.CheckRedirect = checkRedirect
+	resp, err := guarded.Do(req)
 	if err != nil {
 		return fmt.Errorf("speech: %w", err)
 	}
@@ -95,6 +101,14 @@ func (c Client) Speak(ctx context.Context, text string, out func(samples []int16
 		return err
 	}
 	return nil
+}
+
+// checkRedirect follows as Go does by default, but only to an address that could be the endpoint.
+func checkRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	return checkURL(req.URL)
 }
 
 // stream reads 16-bit little-endian samples from r to its end and calls out with them as they

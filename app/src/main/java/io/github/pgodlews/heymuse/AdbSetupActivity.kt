@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.util.Log
 import android.widget.Toast
+import heymuse.Heymuse
 
 /**
  * Takes settings handed over with adb, which beats typing a long token on the Portal, and then opens
@@ -45,11 +46,15 @@ class AdbSetupActivity : Activity() {
         given["speech_style"]?.let { s.speechStyle = it }
         given["display_name"]?.let { s.displayName = it }
         if ("speech_base" in given || "speech_key" in given) {
-            if (s.saveSpeech(given["speech_base"], given["speech_key"])) {
+            val problem = given["speech_base"]?.let { Heymuse.speechBaseProblem(it) } ?: ""
+            if (problem.isNotEmpty()) {
+                // The key that came with it is for that server, so neither is kept.
+                tell("speech_base and speech_key were not saved. $problem")
+            } else if (s.saveSpeech(given["speech_base"], given["speech_key"])) {
                 tell("The speech endpoint changed, so the saved speech key was removed. Send speech_key as well.")
             }
         }
-        Log.i(TAG, "settings taken over adb: ${given.keys.joinToString()}")
+        Log.i(TAG, "settings sent over adb: ${given.keys.joinToString()}")
         // Nothing to do when the app is not running yet: it reads them as it starts.
         Assistant.settingsChanged()
     }

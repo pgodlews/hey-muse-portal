@@ -13,7 +13,12 @@ import kotlin.concurrent.thread
  * which also steps in when the cloud fails before it has said anything (a bad or spent key, no
  * network). One answer at a time; a new one cuts off the last.
  */
-class Voice(private val context: Context, private val settings: Settings) {
+class Voice(
+    private val context: Context,
+    private val settings: Settings,
+    /** The cloud voice was wanted, but its address may not be used ([Settings.speechProblem]). */
+    private val onRefused: () -> Unit,
+) {
     private val lock = Any()
     private var current: Utterance? = null
 
@@ -65,7 +70,12 @@ class Voice(private val context: Context, private val settings: Settings) {
 
     private fun speak(u: Utterance, text: String, level: (Float) -> Unit): Boolean {
         val voice = settings.effectiveVoice
-        if (voice != Settings.BUILT_IN) {
+        val refused = settings.speechProblem
+        if (refused.isNotEmpty()) {
+            // The answer is still said, in the built-in voice, and the screen says why.
+            Log.w(TAG, refused)
+            onRefused()
+        } else if (voice != Settings.BUILT_IN) {
             var started = false
             val ok = runCatching {
                 play(u, Heymuse.CloudRate.toInt(), level) { write ->

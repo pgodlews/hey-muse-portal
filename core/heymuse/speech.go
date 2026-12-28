@@ -14,6 +14,15 @@ const CloudRate = speech.Rate
 // CloudVoices are the voices of the default speech model, comma separated.
 func CloudVoices() string { return strings.Join(speech.Voices, ",") }
 
+// SpeechBaseProblem says why base may not be a speech endpoint, in words for the screen, or is empty
+// when it may: https to any server, http only to one on the local network. NewSpeech refuses the same.
+func SpeechBaseProblem(base string) string {
+	if err := speech.CheckBase(base); err != nil {
+		return err.Error()
+	}
+	return ""
+}
+
 // AudioSink takes a voice's audio as it is made. An error from Write stops the voice.
 type AudioSink interface {
 	Write(pcm []byte) error

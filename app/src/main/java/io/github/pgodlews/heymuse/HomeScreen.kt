@@ -204,8 +204,9 @@ private fun TopBar(state: UiState, onSettings: () -> Unit) {
     Row(Modifier.fillMaxWidth().height(u.d(80)), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(u.d(14))) {
         if (state.inCall) CallPill(state) else Clock()
         Spacer(Modifier.weight(1f))
-        // A problem with the microphone shows here, in a pill of its own: nothing else moves.
-        micWarningShort(state)?.let { Pill(it, Warning, Warning.copy(alpha = 0.14f)) }
+        // A problem with the microphone or the cloud voice shows here, in a pill of its own: nothing else moves.
+        val warning = micWarningShort(state) ?: if (state.speechRefused) "Cloud voice refused: see Advanced" else null
+        warning?.let { Pill(it, Warning, Warning.copy(alpha = 0.14f)) }
         if (!state.inCall) StatusPill(state)
         IconButton(onClick = onSettings, modifier = Modifier.size(u.d(56)),
             colors = IconButtonDefaults.iconButtonColors(containerColor = Glass, contentColor = Ink)) {

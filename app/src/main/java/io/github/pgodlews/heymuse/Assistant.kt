@@ -87,6 +87,8 @@ data class UiState(
     /** Why pairing could not start, or the wake word could not load. */
     val problem: String = "",
     val wakeReady: Boolean = false,
+    /** The cloud voice was not used, since its address may not be: [Settings.speechProblem] says why. */
+    val speechRefused: Boolean = false,
     /** A live call with Muse is on. */
     val inCall: Boolean = false,
     /** The call is a video call: Muse's picture is on screen once it comes. */
@@ -183,7 +185,7 @@ object Assistant {
         context = ctx.applicationContext
         AudioFocus.init(context)
         settings = Settings(context)
-        voice = Voice(context, settings)
+        voice = Voice(context, settings) { _state.update { it.copy(speechRefused = true) } }
         ringer = Ringer(context).also { r -> r.onEnded = { main.post { _state.update { it.copy(ringing = null) } } } }
 
         val dir = museDir(context)
@@ -299,6 +301,7 @@ object Assistant {
         core.setDisplayName(settings.displayName)
         core.setMuseVoice(settings.museVoice)
         earsWanted = settings.sensitivity
+        if (settings.speechProblem.isEmpty()) _state.update { it.copy(speechRefused = false) }
         if (micChanged) thread { mic?.restart() }
     }
 

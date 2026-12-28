@@ -185,6 +185,11 @@ class SetupServer(
                     val speechModel = json.optString("speechModel", "").trim()
                     val speechStyle = json.optString("speechStyle", "").trim()
 
+                    val baseProblem = Heymuse.speechBaseProblem(speechBase)
+                    if (baseProblem.isNotEmpty()) {
+                        refuse(out, 400, method, "Nothing was saved. $baseProblem It is under Advanced Speech Options.")
+                        return
+                    }
                     // The page never shows the saved key, so an empty field keeps it, but only for the
                     // server it was entered for.
                     if (speechKey.isEmpty() && settings.speech.let { it.key.isNotEmpty() && it.with(speechBase, null).key.isEmpty() }) {
