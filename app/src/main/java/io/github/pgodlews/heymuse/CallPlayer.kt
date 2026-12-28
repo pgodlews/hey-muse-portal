@@ -23,7 +23,8 @@ class CallPlayer(private val rate: Int, private val level: (Float) -> Unit) {
     /** Frames written to the track, and when audible audio is last due to finish. */
     private var written = 0L
     @Volatile private var audibleUntil = 0L
-    @Volatile private var queuedBytes = 0L
+    /** Bytes queued and not yet taken by the player: added by the caller's thread, taken off by the worker. */
+    private val queuedBytes = AtomicLong()
     private var lastLevelAt = 0L
 
     private val worker = thread(name = "muse-call-player") { run() }
@@ -31,8 +32,8 @@ class CallPlayer(private val rate: Int, private val level: (Float) -> Unit) {
     /** Queues Muse's voice. Silence with nothing playing is left out: Muse sends keepalives. */
     fun write(pcm: ByteArray) {
         if (!running || pcm.isEmpty()) return
-        if (queuedBytes == 0L && !playing() && pcm.all { it == 0.toByte() }) return
-        queuedBytes += pcm.size
+        if (queuedBytes.get() == 0L && !playing() && pcm.all { it == 0.toByte() }) return
+        queuedBytes.addAndGet(pcm.size.toLong())
         queue.offer(pcm)
     }
 
@@ -40,7 +41,7 @@ class CallPlayer(private val rate: Int, private val level: (Float) -> Unit) {
     fun flush() {
         epoch.incrementAndGet()
         queue.clear()
-        queuedBytes = 0
+        queuedBytes.set(0)
         track?.let { t -> runCatching { t.pause(); t.flush(); t.play() } }
         synchronized(this) { written = 0 }
         audibleUntil = 0
@@ -51,7 +52,7 @@ class CallPlayer(private val rate: Int, private val level: (Float) -> Unit) {
     fun audible(): Boolean = System.currentTimeMillis() < audibleUntil + TAIL_MS
 
     /** Whether anything is still to be heard. */
-    fun playing(): Boolean = queuedBytes > 0 || System.currentTimeMillis() < audibleUntil
+    fun playing(): Boolean = queuedBytes.get() > 0 || System.currentTimeMillis() < audibleUntil
 
     /** Waits up to [ms] for what is queued to be heard. */
     fun drain(ms: Long) {
@@ -62,7 +63,7 @@ class CallPlayer(private val rate: Int, private val level: (Float) -> Unit) {
     fun stop() {
         running = false
         queue.clear()
-        queuedBytes = 0
+        queuedBytes.set(0)
         worker.interrupt()
     }
 
@@ -78,7 +79,7 @@ class CallPlayer(private val rate: Int, private val level: (Float) -> Unit) {
                     break
                 } ?: continue
                 val mine = epoch.get()
-                queuedBytes = maxOf(0, queuedBytes - pcm.size)
+                queuedBytes.updateAndGet { maxOf(0L, it - pcm.size) }
                 val loud = Voice.loudness(pcm, pcm.size)
                 if (loud > 0.05f) {
                     // Due to finish when everything written so far has played, plus this chunk.
