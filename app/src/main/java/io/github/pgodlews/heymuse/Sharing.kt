@@ -70,8 +70,9 @@ internal fun otherMediaPlaying(context: Context): Boolean =
  */
 internal fun mayInterrupt(askedFor: Boolean, otherMedia: Boolean): Boolean = askedFor || !otherMedia
 
-/** Nothing is going on: no turn, no call, no ring. */
-internal fun resting(phase: Phase, ringing: Boolean): Boolean = phase == Phase.IDLE && !ringing
+/** Nothing is going on: no turn, no call, no ring, and no picture of Muse's on the screen. */
+internal fun resting(phase: Phase, ringing: Boolean, picture: Boolean): Boolean =
+    phase == Phase.IDLE && !ringing && !picture
 
 /** How long the screen stays in front once nothing goes on: briefly when it covers another app's film. */
 internal fun dismissDelayMs(coversMedia: Boolean): Long =

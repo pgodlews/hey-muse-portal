@@ -65,7 +65,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             var wasResting = true
             Assistant.state.collect { s ->
-                val resting = resting(s.phase, s.ringing != null)
+                val resting = s.resting
                 if (resting != wasResting) {
                     if (resting) scheduleAutoDismiss() else cancelAutoDismiss()
                     applyKeepScreenOn(resting)
@@ -120,6 +120,10 @@ class MainActivity : ComponentActivity() {
                         }
                     )
                 }
+                state.picture?.let {
+                    BackHandler { Assistant.dismissPicture() }
+                    PictureScreen(it)
+                }
             }
         }
     }
@@ -144,10 +148,16 @@ class MainActivity : ComponentActivity() {
         super.onPause()
     }
 
+    override fun onStop() {
+        // Somebody went elsewhere: a picture that has not had its time is not there when they come back.
+        if (!isChangingConfigurations) Assistant.dismissPicture()
+        super.onStop()
+    }
+
     override fun onUserInteraction() {
         super.onUserInteraction()
         cancelAutoDismiss()
-        if (!showSettings && Assistant.state.value.phase == Phase.IDLE && Assistant.state.value.ringing == null) {
+        if (!showSettings && Assistant.state.value.resting) {
             Assistant.coversMedia = false // Somebody is using this screen now.
             scheduleAutoDismiss()
         }
@@ -157,8 +167,7 @@ class MainActivity : ComponentActivity() {
         cancelAutoDismiss()
         if (showSettings) return
         dismissRunnable = Runnable {
-            val current = Assistant.state.value
-            if (!showSettings && current.phase == Phase.IDLE && current.ringing == null) {
+            if (!showSettings && Assistant.state.value.resting) {
                 Log.i("HeyMuse", "nothing going on; moving to the background")
                 Assistant.coversMedia = false
                 moveTaskToBack(true)
@@ -175,7 +184,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /** The screen saver stays away from a turn, a call and a ring, whatever the setting. */
-    private fun applyKeepScreenOn(resting: Boolean = Assistant.state.value.let { resting(it.phase, it.ringing != null) }) {
+    private fun applyKeepScreenOn(resting: Boolean = Assistant.state.value.resting) {
         if (Assistant.settings.keepScreenOn || !resting) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/pgodlews/hey-muse-portal/core/muse"
 )
@@ -74,7 +75,7 @@ func (a *App) StartCall() int {
 			Ended: func(reason string) {
 				a.mu.Lock()
 				if a.call == call {
-					a.call = nil
+					a.call, a.callEnded = nil, time.Now()
 				}
 				a.mu.Unlock()
 				cancel()
@@ -84,7 +85,7 @@ func (a *App) StartCall() int {
 		if err != nil {
 			a.mu.Lock()
 			if a.call == call {
-				a.call = nil
+				a.call, a.callEnded = nil, time.Now()
 			}
 			a.mu.Unlock()
 			cancel()
@@ -264,7 +265,7 @@ func (a *App) StartVideoCall() int {
 			Ended: func(reason string) {
 				a.mu.Lock()
 				if a.call == call {
-					a.call = nil
+					a.call, a.callEnded = nil, time.Now()
 				}
 				a.mu.Unlock()
 				cancel()
@@ -274,7 +275,7 @@ func (a *App) StartVideoCall() int {
 		if err != nil {
 			a.mu.Lock()
 			if a.call == call {
-				a.call = nil
+				a.call, a.callEnded = nil, time.Now()
 			}
 			a.mu.Unlock()
 			cancel()

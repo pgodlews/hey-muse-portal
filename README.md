@@ -48,6 +48,11 @@ is.
 - **A follow-up without the wake word** when Muse's answer is a question.
 - **Things Muse can do on the Portal:** set timers and alarms, list and cancel them, change the
   volume, and stop a ring. Muse decides when to call them; nothing else on the Portal is reachable.
+- **Muse shows pictures and plays sounds.** Ask for one, in a call or not: "draw me a cat and show it here",
+  "show me that chart for a minute", or, without a call, "play a doorbell sound". A picture fills the screen
+  for 5 seconds unless you say how long, up to a minute or until you tap it. A sound lasts at most 30
+  seconds, stops at a tap, and is not played during a call. What Muse sends without being asked waits
+  while another app is playing.
 - **Pairs over the Portal's own Bluetooth** with the Muse app. The Portal then shows up in the Muse
   app's device list.
 - **Keeps listening in the background,** starts when the Portal starts, brings itself to the front
@@ -163,6 +168,8 @@ What changed since the builds of November 2026:
 - **The pairing survives a bad connection better.** A token refresh whose answer is lost used to be repeated
   soon after, which can end the pairing. If Muse cannot be reached for some minutes after a break, that is
   the app waiting on purpose.
+- **Pictures and sounds:** Muse can now show a picture on the Portal and play a short sound there. While one
+  of its sounds plays the wake word is not listened for; tap to stop it.
 
 ## Pair with the Muse app
 

@@ -101,7 +101,11 @@ data class UiState(
     val videoHeight: Int = 0,
     /** Bumped when the owner's avatar files change. */
     val avatarVersion: Int = 0,
-)
+    /** Muse's picture, while it is on the screen. */
+    val picture: Picture? = null,
+) {
+    val resting: Boolean get() = resting(phase, ringing != null, picture != null)
+}
 
 /**
  * The Portal as Muse's voice: the one owner of the Go core, the microphone, the voice and the
@@ -120,6 +124,8 @@ object Assistant {
     private const val AVATAR_EVERY_MS = 6 * 3600_000L
     private const val SILENCE_SHOWN_MS = 2500L
     private const val VIDEO_IDLE_MS = 45_000L
+    /** How long the screen has to come to the front with a picture. */
+    private const val PICTURE_FRONT_MS = 5_000L
     /** A second of microphone reads. */
     private const val MEDIA_CHECK_READS = Mic.RATE * 2 / Mic.CHUNK
     private val main = Handler(Looper.getMainLooper())
@@ -135,6 +141,8 @@ object Assistant {
     private var voice: Voice? = null
     private var ringer: Ringer? = null
     private var peripheral: BlePeripheral? = null
+    /** Muse's sound (sound.play). */
+    private val sound = MuseSound(main) { resetWake.set(true) }
 
     /**
      * The turn whose answer is awaited, from heymuse; anything about another is old news. Its number
@@ -244,6 +252,7 @@ object Assistant {
         mic?.stop()
         voice?.stop()
         stopAnswerAudio()
+        dismissPicture()
         endCallHere()
         app?.hangUp()
         ringer?.stop()
@@ -333,6 +342,7 @@ object Assistant {
     fun tap() {
         when {
             ringer?.ringing == true -> stopRinging()
+            phase == Phase.IDLE && sound.active -> sound.stop()
             calling -> {
                 val p = callPlayer
                 if (!callVideo && p != null && p.playing()) {
@@ -352,15 +362,30 @@ object Assistant {
             phase == Phase.LISTENING -> finishNow.set(true)
             phase == Phase.THINKING -> {
                 thread { app?.cancelTurn() }
+                sound.stop()
                 toIdle()
             }
             phase == Phase.SPEAKING -> {
                 voice?.stop()
                 stopAnswerAudio()
+                sound.stop()
                 toIdle()
             }
         }
     }
+
+    /** Takes Muse's picture off the screen, and a sound that came with it. */
+    fun dismissPicture() {
+        sound.stop()
+        clearPicture()
+    }
+
+    private fun clearPicture() {
+        main.removeCallbacks(pictureTime)
+        if (_state.value.picture != null) _state.update { it.copy(picture = null) }
+    }
+
+    private val pictureTime = Runnable { clearPicture() }
 
     /** "Hey Muse" or a tap: a live call when Muse takes calls, and otherwise a voice note. */
     private fun listen() {
@@ -375,6 +400,7 @@ object Assistant {
         callHungUp = false
         voice?.stop()
         stopAnswerAudio()
+        dismissPicture()
         AudioFocus.request()
         Sound.play(context, R.raw.wake_chime)
         newTurn()
@@ -490,6 +516,7 @@ object Assistant {
             return
         }
         voice?.stop()
+        dismissPicture()
         AudioFocus.request()
         Sound.play(context, R.raw.wake_chime)
         newTurn()
@@ -522,6 +549,7 @@ object Assistant {
         resetWake.set(true)
         AudioFocus.abandon()
         _state.update { it.copy(phase = Phase.IDLE, level = 0f) }
+        sound.resume() // One that waited for the answer to end.
     }
 
     /** Says why something cannot be done, and shows it. */
@@ -534,6 +562,7 @@ object Assistant {
 
     private fun say(text: String, again: Boolean) {
         val v = voice ?: return toIdle()
+        sound.pause()
         v.say(text, level = ::voiceLevel) { finished ->
             main.post {
                 if (phase != Phase.SPEAKING) return@post
@@ -618,7 +647,8 @@ object Assistant {
                     Heymuse.NothingSaid -> main.post { nothingSaid() }
                 }
             }
-            Phase.IDLE -> {
+            // A sound of Muse's is kept from the wake word as its answers are.
+            Phase.IDLE -> if (!sound.active) {
                 followMedia()
                 if (settings.wakeWord && e.wake(pcm)) main.post { onWake() }
             }
@@ -691,6 +721,7 @@ object Assistant {
     /** Plays an answer in Muse's own voice, or says it in the Portal's voice if it will not play. */
     private fun playAnswer(text: String, mp3: ByteArray) {
         stopAnswerAudio()
+        sound.pause()
         val file = File(context.cacheDir, "answer.mp3")
         val ok = runCatching {
             file.writeBytes(mp3)
@@ -755,6 +786,28 @@ object Assistant {
         }.onFailure { Log.w(TAG, "could not come to the front", it) }
     }
 
+    /**
+     * Whether something Muse sends may interrupt what goes on here. What it sends by itself waits for the
+     * end of a turn too. A sound of Muse's own is not another app playing.
+     */
+    private fun mayInterruptNow(asked: Boolean): Boolean =
+        mayInterrupt(asked, phase != Phase.IDLE || (!sound.active && otherMediaPlaying(context)))
+
+    private fun pictureProblemNow(asked: Boolean): String =
+        pictureProblem(phase, calling, ringer?.ringing == true, mayInterruptNow(asked)) ?: ""
+
+    private fun soundProblemNow(asked: Boolean): String? = soundProblem(
+        phase, calling, ringer?.ringing == true, sound.active,
+        muted = Sound.volume(context, Heymuse.VolumeSteps.toInt()) == 0, mayInterruptNow(asked),
+    )
+
+    /** Runs [what] on the main thread for one of the core's goroutines, which waits for it. */
+    private fun onMain(what: () -> String): String {
+        val result = java.util.concurrent.CompletableFuture<String>()
+        main.post { result.complete(runCatching(what).getOrElse { Log.w(TAG, "a command failed", it); "failed: ${it.message}" }) }
+        return runCatching { result.get(10, java.util.concurrent.TimeUnit.SECONDS) }.getOrDefault("busy: the gadget did not answer in time")
+    }
+
     fun stopRinging() {
         ringer?.stop()
         _state.update { it.copy(ringing = null) }
@@ -796,6 +849,7 @@ object Assistant {
         val status = _state.value.status
         if (!status.online) return problem(excuse(status))
         voice?.stop()
+        dismissPicture()
         newTurn()
         phase = Phase.THINKING
         _state.update { it.copy(phase = Phase.THINKING, heard = text, answer = "", answerIsProblem = false) }
@@ -957,6 +1011,7 @@ object Assistant {
         override fun ring(kind: String, label: String) {
             val what = (if (kind == "alarm") "Alarm" else "Timer") + if (label.isNotEmpty()) ": $label" else ""
             main.post {
+                dismissPicture()
                 bringToFront() // Before the ring is heard: it looks at whether anything is playing.
                 ringer?.start()
                 _state.update { it.copy(ringing = what) }
@@ -971,6 +1026,63 @@ object Assistant {
 
         override fun stopSpeaking() {
             voice?.stop()
+            main.post { sound.stop() }
+        }
+
+        override fun screenWidth(): Long = context.resources.displayMetrics.let { maxOf(it.widthPixels, 1) }.toLong()
+
+        override fun screenHeight(): Long = context.resources.displayMetrics.let { maxOf(it.heightPixels, 1) }.toLong()
+
+        override fun pictureProblem(asked: Boolean): String = onMain { pictureProblemNow(asked) }
+
+        override fun showPicture(jpeg: ByteArray, scale: Long, ms: Long, asked: Boolean): String {
+            val bitmap = decodePicture(jpeg, scale.toInt()) ?: return "not_jpeg: the gadget could not draw the picture"
+            val picture = Picture(bitmap)
+            val problem = onMain {
+                pictureProblemNow(asked).ifEmpty {
+                    bringToFront()
+                    clearPicture()
+                    _state.update { it.copy(picture = picture) }
+                    ""
+                }
+            }
+            if (problem.isNotEmpty()) return problem
+            // Muse is told once it can be seen.
+            val until = System.currentTimeMillis() + PICTURE_FRONT_MS
+            while (!visible && System.currentTimeMillis() < until) Thread.sleep(50)
+            return onMain {
+                when {
+                    _state.value.picture !== picture -> "interrupted: something else took the screen"
+                    !visible -> {
+                        clearPicture()
+                        "busy: another app has the screen, and the gadget may not come to the front"
+                    }
+                    else -> {
+                        if (ms > 0) main.postDelayed(pictureTime, ms)
+                        ""
+                    }
+                }
+            }
+        }
+
+        override fun soundProblem(asked: Boolean): String = onMain { soundProblemNow(asked) ?: "" }
+
+        override fun playSound(mp3: ByteArray, asked: Boolean): String {
+            val file = File.createTempFile("sound", ".mp3", context.cacheDir)
+            val player = runCatching { file.writeBytes(mp3) }.getOrNull()?.let { MuseSound.prepare(file) }
+            if (player == null) {
+                file.delete()
+                return "not_mp3: the gadget could not play the file"
+            }
+            return onMain {
+                val problem = soundProblemNow(asked)
+                when (soundStart(phase, problem)) {
+                    SoundStart.REFUSED -> { player.release(); file.delete() }
+                    SoundStart.NOW -> sound.start(player, file, wait = false)
+                    SoundStart.AFTER_ANSWER -> sound.start(player, file, wait = true)
+                }
+                problem ?: ""
+            }
         }
 
         override fun log(level: String, line: String) {

@@ -49,10 +49,11 @@ class SharingTest {
     }
 
     @Test
-    fun `a turn or a ring is not rest`() {
-        assertTrue(resting(Phase.IDLE, ringing = false))
-        assertFalse(resting(Phase.IDLE, ringing = true))
-        assertFalse(resting(Phase.THINKING, ringing = false))
+    fun `a turn, a ring or a picture is not rest`() {
+        assertTrue(resting(Phase.IDLE, ringing = false, picture = false))
+        assertFalse(resting(Phase.IDLE, ringing = true, picture = false))
+        assertFalse(resting(Phase.THINKING, ringing = false, picture = false))
+        assertFalse(resting(Phase.IDLE, ringing = false, picture = true))
     }
 
     @Test

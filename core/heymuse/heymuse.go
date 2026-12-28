@@ -79,8 +79,21 @@ type Host interface {
 	Ring(kind, label string)
 	// StopRinging silences a ring and says whether there was one.
 	StopRinging() bool
-	// StopSpeaking cuts off an answer being spoken.
+	// StopSpeaking cuts off an answer being spoken, and a sound.
 	StopSpeaking()
+
+	// ScreenWidth and ScreenHeight are the screen's size in pixels, as it is held.
+	ScreenWidth() int
+	ScreenHeight() int
+	// PictureProblem is why a picture may not take the screen now, for Muse to read, or "". asked is
+	// whether somebody at the Portal has just asked for something, or Muse sends it by itself.
+	PictureProblem(asked bool) string
+	// ShowPicture puts a JPEG on the screen, decoded at 1/scale, for ms, or until a tap when that is 0. It
+	// returns once the picture is there, with "", or with why it is not.
+	ShowPicture(jpeg []byte, scale, ms int, asked bool) string
+	// SoundProblem and PlaySound are the same for a sound: an MP3, played once.
+	SoundProblem(asked bool) string
+	PlaySound(mp3 []byte, asked bool) string
 
 	// Log is one line for logcat. level is "debug", "info", "warn" or "error".
 	Log(level, line string)
@@ -150,8 +163,14 @@ type App struct {
 	turnID      int
 	turn        *activeTurn
 	call        *activeCall
-	museVoice   bool
-	agentName   string
+	// turnEnded and callEnded are when the last ones did, pictures counts those Muse has sent, and
+	// sounding is whether a sound is on its way (media.go).
+	turnEnded, callEnded time.Time
+	pictures             int
+	readFile             func(ctx context.Context, path string, limit int) ([]byte, error)
+	sounding             bool
+	museVoice            bool
+	agentName            string
 }
 
 type running struct {
@@ -184,6 +203,7 @@ func NewApp(dir, displayName, version string, host Host) (*App, error) {
 		return nil, err
 	}
 	a.dev = dev
+	a.readFile = a.readVMFile
 	return a, nil
 }
 
@@ -351,7 +371,7 @@ func (a *App) startLocked() {
 		refreshToken: a.st.Credentials.RefreshToken}
 	c, err := muse.New(muse.Config{
 		Store:       stateStore{a: a, r: r},
-		Commands:    a.dev.Commands(),
+		Commands:    append(a.dev.Commands(), a.mediaCommands()...),
 		DisplayName: a.displayName,
 		Version:     a.version,
 		SDKToken:    a.sdkToken,

@@ -29,6 +29,7 @@ core/                       Go module github.com/pgodlews/hey-muse-portal/core
   muse/videocall.go, rtc/   video calls: JOIN, ICE-lite, SRTP, RTP/H.264; Opus is the app's (MediaCodec)
   muse/voice.go, files.go   Muse's own TTS for a reply; the owner's avatar, from /api/gadget/identity
   muse/vmfile.go            reading a file of the VM's, in ranges
+  heymuse/media.go, mp3.go  Muse's pictures and sounds: fetched, checked and bounded before Android has them
   device/                   timers, alarms, volume, stop: what Muse may call ("portal.*" commands)
   wake/                     the "Hey Muse" microWakeWord model, embedded, run by zserge/microwakeword
   endpoint/                 when the speaker has finished (TECHO5's, unchanged)
@@ -39,6 +40,7 @@ app/src/main/java/io/github/pgodlews/heymuse/
   Voice.kt                  cloud voice with built-in fallback, AudioTrack playback
   Pico.kt + cpp/pico_jni.c  SVOX Pico, the built-in voice
   BlePeripheral.kt          the Muse setup GATT service (heymuse.Peripheral)
+  Media.kt                  Muse's pictures and sounds (display.show_image, sound.play): when, and the player
   Sharing.kt                sharing the Portal with other apps that play: who holds audio focus, who may interrupt
   Sound.kt                  clips (chime, ring), the media-stream volume
   Avatar.kt                 Muse's character from owner-made sprite sheets

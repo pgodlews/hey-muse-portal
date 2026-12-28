@@ -93,7 +93,7 @@ func (a *App) ask(in muse.AskInput) int {
 		defer func() {
 			a.mu.Lock()
 			if a.turn == t {
-				a.turn = nil
+				a.turn, a.turnEnded = nil, time.Now()
 			}
 			a.mu.Unlock()
 		}()

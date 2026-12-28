@@ -3,6 +3,7 @@ package heymuse
 import (
 	"encoding/binary"
 	"encoding/json"
+	"fmt"
 	"os"
 	"strings"
 	"sync"
@@ -18,6 +19,7 @@ type fakeHost struct {
 	statuses []Status
 	events   chan string
 	volume   int
+	problem  string // why nothing may be shown or played
 }
 
 func newHost() *fakeHost { return &fakeHost{events: make(chan string, 64)} }
@@ -60,7 +62,20 @@ func (h *fakeHost) TimeZone() string        { return "Europe/London" }
 func (h *fakeHost) Ring(kind, label string) {}
 func (h *fakeHost) StopRinging() bool       { return false }
 func (h *fakeHost) StopSpeaking()           {}
-func (h *fakeHost) Log(level, line string)  {}
+func (h *fakeHost) ScreenWidth() int        { return 2160 }
+func (h *fakeHost) ScreenHeight() int       { return 1440 }
+
+func (h *fakeHost) PictureProblem(bool) string { return h.problem }
+func (h *fakeHost) SoundProblem(bool) string   { return h.problem }
+func (h *fakeHost) ShowPicture(b []byte, scale, ms int, _ bool) string {
+	h.events <- fmt.Sprintf("picture: %d bytes, scale %d, %d ms", len(b), scale, ms)
+	return ""
+}
+func (h *fakeHost) PlaySound(b []byte, _ bool) string {
+	h.events <- fmt.Sprintf("sound: %d bytes", len(b))
+	return ""
+}
+func (h *fakeHost) Log(level, line string) {}
 
 func (h *fakeHost) next(t *testing.T) string {
 	t.Helper()

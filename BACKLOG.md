@@ -6,11 +6,10 @@ L large.
 
 ## Wanted next
 
-- [ ] **Muse shows pictures on the Portal** (M). Device commands `display.draw_url`,
-  `display.draw_file` (a file on the VM, read with `/fs/raw` as the avatar is) and
-  `display.show_animation` (back to the avatar). The picture covers the avatar until a tap or
-  `show_animation`. Works during a live call too: commands arrive on the main session.
-  SDK: `esp32/main/noise_control.cpp` (display.* registrations), `esp32/devices/guides/muse.md`.
+- [x] **Muse shows pictures on the Portal** and plays sounds. The SDK replaced `display.draw_file` with
+  `display.show_image` (a JPEG on the VM, for a while or until a tap) and added `sound.play`; both are in
+  `core/heymuse/media.go`. Left out: `display.draw_url` (a picture straight from the internet) and
+  `display.show_animation` (taking a picture down by command).
 - [ ] **Camera** (M). `camera.capture`: one JPEG, base64 in the command's result, only when Muse
   asks; works during a live call. Respect the Portal's privacy shutter and show that a photo was
   taken. Also **photo with a voice note** for the one-question mode: a photo taken as the note
