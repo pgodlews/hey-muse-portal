@@ -155,6 +155,14 @@ What changed since the builds of November 2026:
   Saving the form no longer erases a speech key or option you did not touch.
 - **Calls:** a video call that cannot start is tried once more as a voice call instead of over and over, and
   ending a call while it is still connecting ends it.
+- **Muse hears the first words of a call,** and may answer at length: calls no longer present the Portal as
+  a wearable, for which Muse drops speech it takes as meant for somebody else.
+- **Longer questions:** a question asked without a call is no longer refused after 19 seconds.
+- **The connection follows Meta's current SDK,** which moved the device's commands and your Muse's avatar to
+  new addresses. The avatar is fetched once more after the upgrade.
+- **The pairing survives a bad connection better.** A token refresh whose answer is lost used to be repeated
+  soon after, which can end the pairing. If Muse cannot be reached for some minutes after a break, that is
+  the app waiting on purpose.
 
 ## Pair with the Muse app
 
