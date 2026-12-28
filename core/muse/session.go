@@ -384,6 +384,11 @@ func (s *session) run(ctx context.Context) (outcome, error) {
 		case resp != nil && resp.StatusCode == http.StatusForbidden:
 			return outcomeForbidden, errors.New("muse: the VM refused the connection: HTTP 403")
 		}
+		if resp != nil {
+			// "bad handshake" alone does not say whether the VM is gone (404), down (502, 503) or
+			// something else, and that is what a person needs to know.
+			return outcomeClosed, fmt.Errorf("muse: connect: %w (HTTP %d)", err, resp.StatusCode)
+		}
 		return outcomeClosed, fmt.Errorf("muse: connect: %w", err)
 	}
 	s.ws = ws
