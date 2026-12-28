@@ -43,7 +43,10 @@ func TestTokensDoNotFollowARedirectToPlainHTTP(t *testing.T) {
 	if _, status, err := c.api.fetchVMs(ctx, api.URL, "access-token"); err == nil || status != 0 {
 		t.Errorf("fetch returned status %d, %v", status, err)
 	}
-	if pair, status, err := c.api.refresh(ctx, api.URL, "refresh-token", "homelink-a1b2c3", "sdk-token"); err == nil || status != 0 || pair != nil {
+	// A refresh says which redirect it was that it did not follow, which is likewise no rejection
+	// and, as the request went nowhere else, no rotation either.
+	if pair, status, err := c.api.refresh(ctx, api.URL, "refresh-token", "homelink-a1b2c3", "sdk-token"); err == nil ||
+		status != http.StatusTemporaryRedirect || mayHaveRotated(status) || pair != nil {
 		t.Errorf("refresh returned status %d, %v", status, err)
 	}
 	mu.Lock()
@@ -68,7 +71,8 @@ func TestWhereTheAPIMayRedirect(t *testing.T) {
 		{"https://api.muse.ai/fetch_vms", "https://muse.ai/fetch_vms", 1, false},
 		{"https://api.muse.ai/fetch_vms", "https://api.muse.ai.example.com/fetch_vms", 1, false},
 		{"https://api.muse.ai/fetch_vms", "https://example.com/fetch_vms", 1, false},
-		{"https://api.muse.ai/fetch_vms", "https://api.muse.ai/fetch_vms", 10, false},
+		{"https://api.muse.ai/fetch_vms", "https://api.muse.ai/fetch_vms", 5, true},
+		{"https://api.muse.ai/fetch_vms", "https://api.muse.ai/fetch_vms", 6, false},
 		// The tests' and the interop fake's plain addresses stay usable.
 		{"http://127.0.0.1:8080/fetch_vms", "http://127.0.0.1:8080/v2/fetch_vms", 1, true},
 		{"http://127.0.0.1:8080/fetch_vms", "http://127.0.0.2:8080/fetch_vms", 1, false},
@@ -88,6 +92,43 @@ func TestWhereTheAPIMayRedirect(t *testing.T) {
 		if err := withinTheAPI(&http.Request{URL: to}, via); (err == nil) != c.ok {
 			t.Errorf("%s -> %s after %d: %v", c.from, c.to, c.hops, err)
 		}
+	}
+}
+
+// A refresh is sent again only where it arrives as it was sent: a 301, 302 or 303 would turn it
+// into a GET without its body, so those are the answer. A fetch has no body to lose.
+func TestARefreshFollowsOnlyA307OrA308(t *testing.T) {
+	for _, code := range []int{http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther,
+		http.StatusTemporaryRedirect, http.StatusPermanentRedirect} {
+		var moved []string
+		api := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasPrefix(r.URL.Path, "/moved") {
+				moved = append(moved, r.Method)
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			http.Redirect(w, r, "/moved"+r.URL.Path, code)
+		}))
+		c, err := New(Config{Store: &memStore{f: &fakeMuse{}}, TLS: api.Client().Transport.(*http.Transport).TLSClientConfig})
+		if err != nil {
+			t.Fatal(err)
+		}
+		followed := code == http.StatusTemporaryRedirect || code == http.StatusPermanentRedirect
+		want := code
+		if followed {
+			want = http.StatusServiceUnavailable
+		}
+		if _, status, err := c.api.refresh(context.Background(), api.URL, "refresh-token", "homelink-a1b2c3", ""); err == nil || status != want {
+			t.Errorf("%d: refresh returned status %d, %v, want %d", code, status, err, want)
+		}
+		if followed != (len(moved) == 1 && moved[0] == http.MethodPost) {
+			t.Errorf("%d: requests after the redirect = %q", code, moved)
+		}
+		moved = nil
+		if _, status, _ := c.api.fetchVMs(context.Background(), api.URL, "access-token"); status != http.StatusServiceUnavailable || len(moved) != 1 {
+			t.Errorf("%d: fetch returned status %d after %d requests past the redirect", code, status, len(moved))
+		}
+		api.Close()
 	}
 }
 

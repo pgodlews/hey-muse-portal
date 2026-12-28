@@ -40,8 +40,9 @@ const (
 	wakeLimitedMax   = time.Hour
 	wakeLimitedFirst = 60 * time.Second
 	// maxWakeHolds is how many VMs are remembered, which is as many as a pairing lists.
-	maxWakeHolds     = 8
-	maxWakeRedirects = 5
+	maxWakeHolds = 8
+	// maxAPIRedirects is how many redirects a request to the API follows (withinTheAPI, wakeVM).
+	maxAPIRedirects = 5
 )
 
 // unreachableStatus is whether the edge's answer to the upgrade means it could not reach the VM.
@@ -83,7 +84,7 @@ func (a *apiClient) wakeVM(ctx context.Context, root, accessToken, vmID string) 
 			if next.Response != nil {
 				code = next.Response.StatusCode
 			}
-			if len(via) > maxWakeRedirects || !sameOrigin(last.URL, next.URL) ||
+			if len(via) > maxAPIRedirects || !sameOrigin(last.URL, next.URL) ||
 				(code != http.StatusTemporaryRedirect && code != http.StatusPermanentRedirect) {
 				return http.ErrUseLastResponse
 			}

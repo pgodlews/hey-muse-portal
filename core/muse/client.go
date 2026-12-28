@@ -15,7 +15,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"os"
 	"runtime"
 	"strings"
@@ -166,24 +165,24 @@ func New(cfg Config) (*Client, error) {
 // same host over plain HTTP, and the body of a refresh, the SDK token in it, on to any host a 307
 // names. On another host the header is dropped, so the request could not succeed anyway, and the
 // 401 a stranger answers with would be read as the pairing having been revoked. So a redirect is
-// followed only within the address the request was made to: the same scheme, host and port. One
-// that is not followed is a request that failed, to be tried again.
+// followed only as the SDK's clients follow one: within the address the request was made to (the
+// same scheme, host and port), five times at most, and a request with a body, which is a refresh,
+// only through a 307 or 308, which send it again as it was. One that is not followed is the answer:
+// a request that failed, to be tried again, and never a token that was rejected.
 func withinTheAPI(req *http.Request, via []*http.Request) error {
-	port := func(u *url.URL) string {
-		switch {
-		case u.Port() != "":
-			return u.Port()
-		case u.Scheme == "https":
-			return "443"
-		}
-		return "80"
+	first := via[0]
+	code := 0
+	if req.Response != nil {
+		code = req.Response.StatusCode
 	}
-	from, to := via[0].URL, req.URL
 	switch {
-	case to.Scheme != from.Scheme || !strings.EqualFold(to.Hostname(), from.Hostname()) || port(to) != port(from):
+	case !sameOrigin(first.URL, req.URL):
 		return errors.New("muse: the API redirected to another address")
-	case len(via) >= 10:
+	case len(via) > maxAPIRedirects:
 		return errors.New("muse: the API redirected too many times")
+	case first.Method != "" && first.Method != http.MethodGet &&
+		code != http.StatusTemporaryRedirect && code != http.StatusPermanentRedirect:
+		return errors.New("muse: the API redirected a request that cannot be sent again as it was")
 	}
 	return nil
 }
