@@ -1,5 +1,6 @@
 package io.github.pgodlews.heymuse
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -57,6 +58,21 @@ class SharingTest {
     @Test
     fun `a covered film comes back sooner`() {
         assertTrue(dismissDelayMs(coversMedia = true) < dismissDelayMs(coversMedia = false))
+    }
+
+    @Test
+    fun `the wake word is never easier than trained while something plays`() {
+        assertEquals(0.5f, wakeSensitivity(1f, otherMedia = true))
+        assertEquals(0.2f, wakeSensitivity(0.2f, otherMedia = true))
+        assertEquals(1f, wakeSensitivity(1f, otherMedia = false))
+    }
+
+    @Test
+    fun `a call nobody speaks in ends soon only when a film may have started it`() {
+        assertTrue(falseWake(overMedia = true, spokenTo = false, readyForMs = FALSE_WAKE_MS))
+        assertFalse(falseWake(overMedia = true, spokenTo = false, readyForMs = FALSE_WAKE_MS - 1))
+        assertFalse(falseWake(overMedia = true, spokenTo = true, readyForMs = FALSE_WAKE_MS))
+        assertFalse(falseWake(overMedia = false, spokenTo = false, readyForMs = FALSE_WAKE_MS))
     }
 
     @Test

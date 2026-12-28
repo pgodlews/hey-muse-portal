@@ -120,6 +120,8 @@ object Assistant {
     private const val AVATAR_EVERY_MS = 6 * 3600_000L
     private const val SILENCE_SHOWN_MS = 2500L
     private const val VIDEO_IDLE_MS = 45_000L
+    /** A second of microphone reads. */
+    private const val MEDIA_CHECK_READS = Mic.RATE * 2 / Mic.CHUNK
     private val main = Handler(Looper.getMainLooper())
 
     private val _state = MutableStateFlow(UiState())
@@ -150,6 +152,9 @@ object Assistant {
     private val resetWake = AtomicBoolean(false)
     /** Audio of the utterance still to drop: the chime, heard through the microphone. */
     private var skip = 0
+    /** The sensitivity [ears] were made with, and the reads until it is looked at again. */
+    private var earsMade = -1f
+    private var untilMediaCheck = 0
     @Volatile private var phase = Phase.IDLE
     private var lastLevelAt = 0L
 
@@ -175,6 +180,11 @@ object Assistant {
     private var videoDeclinedAt = 0L
     /** Whether the call on now was ended from here, so that its end is not taken for a failure to start. */
     @Volatile private var callHungUp = false
+    /** The wake word came while another app was playing, so it may have been the film's ([falseWake]). */
+    private var wokeOverMedia = false
+    /** Whether anybody has said anything in the call on now, and since when Muse has been ready to hear it. */
+    @Volatile private var callSpokenTo = false
+    private var callReadyAt = 0L
     private var avatarSyncedAt = 0L
 
     /** Whether the screen is showing, so a wake word knows whether to bring it up. */
@@ -335,7 +345,10 @@ object Assistant {
                     if (callId == 0L) endCall()
                 }
             }
-            phase == Phase.IDLE -> listen()
+            phase == Phase.IDLE -> {
+                wokeOverMedia = false
+                listen()
+            }
             phase == Phase.LISTENING -> finishNow.set(true)
             phase == Phase.THINKING -> {
                 thread { app?.cancelTurn() }
@@ -370,6 +383,8 @@ object Assistant {
         callSkip = CHIME_SKIP
         callVideo = video
         lastCallVoice = System.currentTimeMillis()
+        callSpokenTo = false
+        callReadyAt = 0
         if (video) {
             val player = CallPlayer(Opus.RATE, ::callLevel)
             callPlayer = player
@@ -431,6 +446,12 @@ object Assistant {
                 lastCallVoice = System.currentTimeMillis()
             }
             val speaking = callPlayer?.playing() == true
+            if (!speaking && !callHungUp && callReadyAt > 0 &&
+                falseWake(wokeOverMedia, callSpokenTo, System.currentTimeMillis() - callReadyAt)) {
+                Log.i(TAG, "woken while something was playing, and nobody spoke: the call ends")
+                callHungUp = true
+                thread { app?.hangUp() }
+            }
             val want = if (speaking) Phase.SPEAKING else Phase.LISTENING
             if (phase != want) {
                 phase = want
@@ -559,6 +580,7 @@ object Assistant {
             val p = callPlayer
             // Half duplex: while Muse can be heard in the room, the room is not sent back to it.
             val gated = callHeld || (p != null && p.audible())
+            if (!gated && Voice.loudness(pcm, n) > 0.05f) callSpokenTo = true
             if (callVideo) {
                 // A video call's media keeps its pace: the room's echo goes as silence, not as nothing.
                 val enc = opusOut ?: return
@@ -597,6 +619,7 @@ object Assistant {
                 }
             }
             Phase.IDLE -> {
+                followMedia()
                 if (settings.wakeWord && e.wake(pcm)) main.post { onWake() }
             }
             // While Muse thinks the room is not listened to; while the Portal speaks, its own voice
@@ -607,11 +630,20 @@ object Assistant {
         }
     }
 
+    /** Once a second while waiting: ears for a room with something playing in it, or without. */
+    private fun followMedia() {
+        if (--untilMediaCheck > 0) return
+        untilMediaCheck = MEDIA_CHECK_READS
+        val want = wakeSensitivity(settings.sensitivity, otherMediaPlaying(context))
+        if (want != earsMade) earsWanted = want
+    }
+
     private fun earsFor(): Ears? {
         val want = earsWanted
         if (ears != null && want < 0) return ears
         if (want >= 0) {
             earsWanted = -1f
+            earsMade = want
             ears = try {
                 Heymuse.newEars(File(context.filesDir, "wake").absolutePath, want.toDouble()).also {
                     main.post { _state.update { s -> s.copy(wakeReady = true) } }
@@ -636,7 +668,7 @@ object Assistant {
     /**
      * The microphone's state, for the screen. While the Portal itself is speaking, its echo
      * cancellation hands back exact silence, which looks like a muted microphone; so silence counts
-     * only when it lasts [SILENCE_SHOWN_MS] with nothing being played.
+     * only when it lasts [SILENCE_SHOWN_MS] with nothing being played, here or by another app.
      */
     private fun micState(s: Mic.State) {
         main.post {
@@ -649,7 +681,7 @@ object Assistant {
     private val showSilenced: Runnable = object : Runnable {
         override fun run() {
             val speaking = phase == Phase.SPEAKING || callPlayer?.playing() == true || answerPlayer != null
-            if (speaking) main.postDelayed(this, SILENCE_SHOWN_MS)
+            if (speaking || otherMediaPlaying(context)) main.postDelayed(this, SILENCE_SHOWN_MS)
             else if (mic?.state == Mic.State.SILENCED) _state.update { it.copy(mic = Mic.State.SILENCED) }
         }
     }
@@ -699,7 +731,8 @@ object Assistant {
             return
         }
         if (phase != Phase.IDLE) return
-        Log.i(TAG, "wake word")
+        wokeOverMedia = otherMediaPlaying(context)
+        Log.i(TAG, "wake word" + if (wokeOverMedia) ", while something is playing" else "")
         bringToFront()
         listen()
     }
@@ -837,7 +870,7 @@ object Assistant {
         }
 
         override fun onCallReady(call: Long) {
-            main.post { if (ourCall(call)) Log.i(TAG, "in a call with Muse") }
+            main.post { if (ourCall(call)) { callReadyAt = System.currentTimeMillis(); Log.i(TAG, "in a call with Muse") } }
         }
 
         override fun onCallAudio(call: Long, pcm: ByteArray) {
@@ -850,6 +883,7 @@ object Assistant {
         }
 
         override fun onCallHeard(call: Long, text: String) {
+            callSpokenTo = true
             main.post { if (ourCall(call)) _state.update { it.copy(heard = text, answer = "") } }
         }
 

@@ -79,3 +79,23 @@ internal fun dismissDelayMs(coversMedia: Boolean): Long =
 
 internal const val DISMISS_MS = 10_000L
 internal const val DISMISS_OVER_MEDIA_MS = 3_000L
+
+/**
+ * How readily the wake word wakes. While another app plays, what the echo cancellation leaves of a film
+ * may sound like "Hey Muse", so a setting that wakes more readily than the model was trained for does not
+ * count then.
+ */
+internal fun wakeSensitivity(setting: Float, otherMedia: Boolean): Float =
+    if (otherMedia) minOf(setting, WAKE_SENSITIVITY_OVER_MEDIA) else setting
+
+/** The model's trained cutoff. Lower it if films wake Muse; see [Settings.sensitivity] for the scale. */
+internal const val WAKE_SENSITIVITY_OVER_MEDIA = 0.5f
+
+/**
+ * Whether a call was started by a film rather than a person: the wake word was heard while another app
+ * played, and nobody has said anything since Muse was ready [readyForMs] ago.
+ */
+internal fun falseWake(overMedia: Boolean, spokenTo: Boolean, readyForMs: Long): Boolean =
+    overMedia && !spokenTo && readyForMs >= FALSE_WAKE_MS
+
+internal const val FALSE_WAKE_MS = 10_000L
