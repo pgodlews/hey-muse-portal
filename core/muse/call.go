@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -218,6 +219,28 @@ func (c *Client) dialVoice(ctx context.Context) (*session, *voiceTarget, context
 	}
 }
 
+// callStart is a voice call's admission record. It names no device class: Muse's wearable class
+// ("mcu-wearable") drops speech it takes as not addressed to it, which loses the opening words of a
+// call, and keeps the replies short (voice_call.py in the SDK, its pull request 587). The Portal has
+// a screen, so "screen" is left out as well: only a device without one sends it, as false. The time
+// zone is the caller's, for what is said about hours and days (protocols/DEVICE.md in the SDK).
+func (c *Client) callStart(callID, nodeID string) map[string]any {
+	start := map[string]any{
+		"type": "hatch.voice.call.start", "call_id": callID, "device_id": nodeID,
+		"call_media_type": "audio", "proactive_greeting_enabled": false,
+	}
+	if c.cfg.TimeZone != nil {
+		if zone := c.cfg.TimeZone(); zoneShape.MatchString(zone) {
+			start["timezone"] = zone
+		}
+	}
+	return start
+}
+
+// zoneShape is what the protocol takes as an IANA time zone. Android can also be set to an offset
+// ("GMT+01:00"), which is no zone's name and is not sent.
+var zoneShape = regexp.MustCompile(`^[A-Za-z0-9_+/-]{1,63}$`)
+
 // Call starts a live call. Audio may be sent at once: what the caller says before Muse is ready
 // waits, and is sent faster than real time once it is. It returns when Muse has admitted the call
 // and it is ready, or with ErrCallDeclined (wrapped) when Muse would not take it, or another error
@@ -300,10 +323,7 @@ func (k *Call) start(ctx context.Context) error {
 	lines := &callLines{got: make(chan struct{}), records: make(chan map[string]any, 512), done: make(chan struct{})}
 	var body bytes.Buffer
 	for _, rec := range []map[string]any{
-		{
-			"type": "hatch.voice.call.start", "call_id": k.id, "device": "mcu-wearable",
-			"device_id": target.nodeID, "call_media_type": "audio", "proactive_greeting_enabled": false,
-		},
+		k.c.callStart(k.id, target.nodeID),
 		// This device ends the call on a session_control stop, so Muse may end it after a goodbye.
 		{"type": "hatch.voice.capability.offer", "end_call_stop": 1},
 	} {

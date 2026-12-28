@@ -143,9 +143,10 @@ func (k *VideoCall) start(ctx context.Context) error {
 		return fail(err, false)
 	}
 	cosmos, _ := endpoint["enable_media_to_cosmos"].(bool)
+	// No device class, as in callStart, and no time zone: the SDK names one only for voice calls.
 	join := map[string]any{
 		"payload_b64": base64.StdEncoding.EncodeToString(offer.Payload), "call_id": k.id,
-		"call_media_type": "video", "device": "mcu-wearable", "device_id": target.nodeID,
+		"call_media_type": "video", "device_id": target.nodeID,
 		"proactive_greeting_enabled": false, "enable_media_to_cosmos": cosmos,
 	}
 	body, _ := json.Marshal(join)

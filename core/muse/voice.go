@@ -192,10 +192,7 @@ func (c *Client) ProbeCall(ctx context.Context) CallProbe {
 	started := time.Now()
 	lines := ""
 	for _, line := range []map[string]any{
-		{
-			"type": "hatch.voice.call.start", "call_id": callID, "device": "mcu-wearable",
-			"device_id": target.nodeID, "call_media_type": "audio", "proactive_greeting_enabled": false,
-		},
+		c.callStart(callID, target.nodeID),
 		{"type": "hatch.voice.capability.offer", "end_call_stop": 1},
 	} {
 		b, _ := json.Marshal(line)

@@ -54,6 +54,7 @@ func (h *fakeHost) OnCallEnded(call int, reason string, live bool) {
 }
 func (h *fakeHost) SetVolume(level int) int { h.volume = level; return level }
 func (h *fakeHost) Volume() int             { return h.volume }
+func (h *fakeHost) TimeZone() string        { return "Europe/London" }
 func (h *fakeHost) Ring(kind, label string) {}
 func (h *fakeHost) StopRinging() bool       { return false }
 func (h *fakeHost) StopSpeaking()           {}

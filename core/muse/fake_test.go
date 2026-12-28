@@ -168,6 +168,8 @@ func (f *fakeMuse) handleNoise(w http.ResponseWriter, r *http.Request) {
 		registers: make(chan map[string]any, 1),
 		results:   make(chan map[string]any, 16),
 		chats:     make(chan chat, 16),
+		calls:     make(chan []map[string]any, 4),
+		joins:     make(chan map[string]any, 4),
 		released:  make(chan struct{}, 16),
 	}
 	if err := vm.handshake(); err != nil {
@@ -212,6 +214,9 @@ type fakeVM struct {
 	registers chan map[string]any
 	results   chan map[string]any
 	chats     chan chat
+	// calls has the first records of each POST /voice/realtime, joins the body of each video JOIN.
+	calls chan []map[string]any
+	joins chan map[string]any
 	// released hears each time the held half of a reply has gone out.
 	released chan struct{}
 }
@@ -330,6 +335,8 @@ func (vm *fakeVM) onFrame(f frame) {
 	case f.kind == frameRequest && f.path == controlPath:
 		vm.control, vm.controlOpen = f.stream, f
 		vm.write(frame{stream: f.stream, kind: frameResponse, status: 200})
+	case f.kind == frameRequest && strings.HasPrefix(f.path, realtimePath+"?"):
+		vm.startCall(f)
 	case f.kind == frameRequest && f.endBody:
 		vm.answer(f.stream, f, f.data, 0)
 	case f.kind == frameRequest:
@@ -348,6 +355,25 @@ func (vm *fakeVM) onFrame(f frame) {
 			vm.answer(f.stream, up.request, up.body, up.chunks)
 		}
 	}
+}
+
+// startCall admits a voice call, as the fake VM of the SDK's linux/tests/test_voice_call.py does: a
+// 200, then the readiness record naming the call. The caller's audio is ignored.
+func (vm *fakeVM) startCall(f frame) {
+	var records []map[string]any
+	for line := range strings.Lines(string(f.data)) {
+		var record map[string]any
+		if err := json.Unmarshal([]byte(line), &record); err != nil {
+			vm.f.t.Errorf("fake VM call record: %v", err)
+			return
+		}
+		records = append(records, record)
+	}
+	vm.calls <- records
+	ready, _ := json.Marshal(map[string]any{
+		"type": "hatch.voice.session", "call_id": records[0]["call_id"], "session_id": "session-1",
+	})
+	vm.write(frame{stream: f.stream, kind: frameResponse, status: 200, data: append(ready, '\n')})
 }
 
 func (vm *fakeVM) onControl(data []byte) {
@@ -422,6 +448,18 @@ func (vm *fakeVM) answer(stream int64, request frame, body []byte, chunks int) {
 				vm.released <- struct{}{}
 			}()
 		}
+	case "POST " + endCallPath:
+		vm.write(frame{stream: stream, kind: frameResponse, status: 200, data: []byte(`{"ok":true,"result":{"ok":true}}`), endBody: true})
+	// The video call's two requests, as in the SDK's linux/tests/test_video_call.py. There is no
+	// media endpoint behind the fake, so a JOIN is read and refused.
+	case "GET /voice/calls/media-endpoint":
+		vm.write(frame{stream: stream, kind: frameResponse, status: 200, endBody: true,
+			data: []byte(`{"ok":true,"result":{"host":"127.0.0.1","port":3478,"vip_type":"HATCH"}}`)})
+	case "POST /voice/calls/join":
+		var join map[string]any
+		_ = json.Unmarshal(body, &join)
+		vm.joins <- join
+		vm.write(frame{stream: stream, kind: frameResponse, status: 503, endBody: true})
 	default:
 		vm.write(frame{stream: stream, kind: frameResponse, status: 404, endBody: true})
 	}

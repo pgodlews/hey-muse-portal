@@ -244,6 +244,9 @@ type Config struct {
 	Version string
 	// SDKToken is the developer's SDK token, if there is one. It is sent to Muse once.
 	SDKToken string
+	// TimeZone is the device's IANA time zone now, such as "Europe/London", asked for as each voice
+	// call starts. It may be nil, or return "" when the zone is not known.
+	TimeZone func() string
 	// OnState hears every change of connection state, on the goroutine that called Run.
 	OnState func(ConnState)
 	Logger  *slog.Logger

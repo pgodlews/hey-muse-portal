@@ -910,6 +910,8 @@ object Assistant {
 
         override fun volume(): Long = Sound.volume(context, Heymuse.VolumeSteps.toInt()).toLong()
 
+        override fun timeZone(): String = java.util.TimeZone.getDefault().id
+
         override fun ring(kind: String, label: String) {
             val what = (if (kind == "alarm") "Alarm" else "Timer") + if (label.isNotEmpty()) ": $label" else ""
             main.post {

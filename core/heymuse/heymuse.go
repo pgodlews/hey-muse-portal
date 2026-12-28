@@ -72,6 +72,9 @@ type Host interface {
 	SetVolume(level int) int
 	// Volume is the speaker now, 0 to VolumeSteps.
 	Volume() int
+	// TimeZone is the Portal's IANA time zone now, such as "Europe/London", or "" when not known. Go
+	// cannot tell on Android.
+	TimeZone() string
 	// Ring starts the sound of a timer ("timer") or an alarm ("alarm") going off.
 	Ring(kind, label string)
 	// StopRinging silences a ring and says whether there was one.
@@ -349,6 +352,7 @@ func (a *App) startLocked() {
 		DisplayName: a.displayName,
 		Version:     a.version,
 		SDKToken:    a.sdkToken,
+		TimeZone:    a.host.TimeZone,
 		Logger:      slog.Default(),
 		OnState:     func(s muse.ConnState) { a.connState(r, s) },
 	})
