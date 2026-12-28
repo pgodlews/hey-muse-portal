@@ -15,8 +15,7 @@ import heymuse.Heymuse
  *
  * and likewise speech_key, voice, speech_base, speech_model, speech_style and display_name.
  *
- * With `--ez import_pairing true` it also takes a muse.json pushed to the app's external files, see
- * [Assistant.importPairing].
+ * `--es import_pairing` takes a whole muse.json in base64, see [Assistant.importPairing].
  *
  * A debug build also takes `--ez probe_voice true` (with `--ez probe_call true` to ask about a call as
  * well), see [Assistant.probeVoice], and `--ez sync_avatar true`, see [Assistant.syncAvatar].
@@ -30,7 +29,9 @@ class AdbSetupActivity : Activity() {
         super.onCreate(savedInstanceState)
         takeSettings(intent)
         // Before MainActivity starts the core, which reads the pairing.
-        if (intent.getBooleanExtra("import_pairing", false)) Assistant.importPairing(applicationContext)?.let { tell(it) }
+        if (intent.hasExtra("import_pairing")) {
+            Assistant.importPairing(applicationContext, intent.getStringExtra("import_pairing") ?: "")?.let { tell(it) }
+        }
         if (BuildConfig.DEBUG) runDebugActions(intent)
         startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         finish()

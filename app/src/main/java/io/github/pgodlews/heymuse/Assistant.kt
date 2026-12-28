@@ -201,33 +201,23 @@ object Assistant {
     }
 
     /**
-     * Takes a pairing made elsewhere (hey-muse's musepair, on a computer with Bluetooth), pushed to
-     * the app's external files as muse.json: for a Portal whose own Bluetooth cannot advertise. Other
-     * apps can write to that folder, and a pairing names the server that gets the SDK token, so this
-     * runs only when [AdbSetupActivity] is told to, never by itself. The core reads the pairing as it
-     * starts, so it must not be running yet. The pushed copy is deleted, since anything in that folder
-     * is readable by others. Returns null when the pairing was taken, or why not.
+     * Takes a pairing made elsewhere (hey-muse's musepair, on a computer with Bluetooth), for a Portal
+     * whose own Bluetooth cannot advertise. [encoded] is its muse.json in base64, straight from adb:
+     * a pairing names the server that gets the SDK token, so it is never read from the external files,
+     * where another app could swap it. The core reads the pairing as it starts, so it must not be
+     * running yet. Returns null when the pairing was taken, or why not.
      */
-    fun importPairing(ctx: Context): String? {
+    fun importPairing(ctx: Context, encoded: String): String? {
         if (started) return "The app is already running. Force-stop it first, then import the pairing again."
-        val pushed = ctx.getExternalFilesDir(null)?.let { File(it, "muse.json") }
-        if (pushed?.isFile != true) return "There is no muse.json to import."
-        val dir = museDir(ctx)
-        return try {
-            val st = JSONObject(pushed.readText())
-            require(st.optJSONObject("credentials")?.optString("refresh_token")?.isNotEmpty() == true) { "it holds no pairing" }
-            val tmp = File(dir, "muse.json.tmp")
-            tmp.writeText(st.toString())
-            if (!tmp.renameTo(File(dir, "muse.json"))) throw IllegalStateException("could not keep it")
-            Log.i(TAG, "took the pairing from ${pushed.path}")
-            null
+        try {
+            Heymuse.importPairing(museDir(ctx).absolutePath, encoded)
         } catch (e: Exception) {
-            // Not the message: a JSON error can quote the file, which holds tokens.
-            Log.w(TAG, "could not take the pairing from ${pushed.path} (${e.javaClass.simpleName})")
-            "The muse.json that was pushed could not be used."
-        } finally {
-            pushed.delete()
+            return e.message ?: "The pairing could not be used."
         }
+        Log.i(TAG, "took the pairing sent over adb")
+        // Earlier versions had it pushed there, where others can read its tokens.
+        ctx.getExternalFilesDir(null)?.let { File(it, "muse.json").delete() }
+        return null
     }
 
     private fun museDir(ctx: Context): File = File(ctx.filesDir, "muse").apply { mkdirs() }
