@@ -102,6 +102,9 @@ The same works for `speech_key`, `voice` (`builtin`, or a cloud voice like `cora
 `speech_base`, `speech_model` and `display_name`. All of them can also be typed under Settings
 (the gear at the top right).
 
+A speech key belongs to the server it was entered for. When `speech_base` moves to another server and
+no `speech_key` comes with it, the app removes the saved key, and you enter the one for the new server.
+
 Open **Muse Portal** (the app's name in the Portal's apps list), or start it with
 `adb shell am start -n io.github.pgodlews.heymuse/.MainActivity`.
 

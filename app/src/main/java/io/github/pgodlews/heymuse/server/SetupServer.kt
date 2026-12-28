@@ -159,16 +159,22 @@ class SetupServer(
                     val speechModel = json.optString("speechModel", "").trim()
                     val speechStyle = json.optString("speechStyle", "").trim()
 
+                    // The page never shows the saved key, so an empty field keeps it, but only for the
+                    // server it was entered for.
+                    if (speechKey.isEmpty() && settings.speech.let { it.key.isNotEmpty() && it.with(speechBase, null).key.isEmpty() }) {
+                        val message = "The speech endpoint is on another server. Enter the speech key for it as well."
+                        sendResponse(out, 409, "application/json", JSONObject().put("message", message).toString())
+                        return
+                    }
+
                     if (sdkToken.isNotEmpty()) {
                         settings.sdkToken = sdkToken
                     }
-                    // The page never shows the saved key, so an empty field keeps it (as with the token).
-                    settings.speechKey = SetupForm.keepIfEmpty(speechKey, settings.speechKey)
                     settings.voice = voice
                     if (displayName.isNotEmpty()) {
                         settings.displayName = displayName
                     }
-                    settings.speechBase = speechBase
+                    settings.saveSpeech(speechBase, speechKey.ifEmpty { null })
                     settings.speechModel = speechModel
                     settings.speechStyle = speechStyle
 
@@ -200,6 +206,7 @@ class SetupServer(
             400 -> "Bad Request"
             403 -> "Forbidden"
             404 -> "Not Found"
+            409 -> "Conflict"
             413 -> "Payload Too Large"
             else -> "Error"
         }
@@ -394,7 +401,7 @@ $voiceOptions
                         <input type="password" id="speechKey" placeholder="sk-..." autocomplete="off" autocorrect="off" autocapitalize="off" />
                         <button type="button" class="paste-btn" onclick="pasteField('speechKey')">Paste</button>
                     </div>
-                    <span style="font-size: 12px; color: var(--muted); display: block; margin-top: 4px;">Needed for OpenAI cloud voices; Pico built-in voice needs no key. Leave empty to keep the key already saved.</span>
+                    <span style="font-size: 12px; color: var(--muted); display: block; margin-top: 4px;">Needed for OpenAI cloud voices; Pico built-in voice needs no key. Leave empty to keep the key already saved; a new endpoint below needs its key again.</span>
                 </div>
 
                 <div class="form-group">

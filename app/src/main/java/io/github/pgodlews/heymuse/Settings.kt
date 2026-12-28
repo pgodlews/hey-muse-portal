@@ -25,14 +25,30 @@ class Settings(context: Context) {
         get() = prefs.getString("voice", BUILT_IN) ?: BUILT_IN
         set(v) = prefs.edit().putString("voice", v).apply()
 
-    var speechKey: String
-        get() = prefs.getString("speech_key", "") ?: ""
-        set(v) = prefs.edit().putString("speech_key", v.trim()).apply()
+    val speechKey: String
+        get() = speech.key
 
     /** An OpenAI-style endpoint, like https://api.openai.com/v1; empty is OpenAI's. */
-    var speechBase: String
-        get() = prefs.getString("speech_base", "") ?: ""
-        set(v) = prefs.edit().putString("speech_base", v.trim()).apply()
+    val speechBase: String
+        get() = speech.base
+
+    /** The speech address and its key, read together so that a key never goes with another address. */
+    internal val speech: SpeechEndpoint
+        get() {
+            val all = prefs.all
+            return SpeechEndpoint(all["speech_base"] as? String ?: "", all["speech_key"] as? String ?: "")
+        }
+
+    /**
+     * Saves a new speech address, key or both; null leaves it as it is. An address on another server
+     * without a key of its own drops the saved key: true says that this happened.
+     */
+    fun saveSpeech(base: String? = null, key: String? = null): Boolean {
+        val old = speech
+        val new = old.with(base, key)
+        prefs.edit().putString("speech_base", new.base).putString("speech_key", new.key).apply()
+        return key == null && old.key.isNotEmpty() && new.key.isEmpty()
+    }
 
     /** Empty is gpt-4o-mini-tts. */
     var speechModel: String

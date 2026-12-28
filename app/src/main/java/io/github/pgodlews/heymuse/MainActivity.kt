@@ -193,9 +193,13 @@ class MainActivity : ComponentActivity() {
         val s = Assistant.settings
         var changed = false
         extras.getString("sdk_token")?.let { s.sdkToken = it; changed = true }
-        extras.getString("speech_key")?.let { s.speechKey = it; changed = true }
         extras.getString("voice")?.let { s.voice = it; changed = true }
-        extras.getString("speech_base")?.let { s.speechBase = it; changed = true }
+        val base = extras.getString("speech_base")
+        val key = extras.getString("speech_key")
+        if (base != null || key != null) {
+            if (s.saveSpeech(base, key)) Log.w("HeyMuse", "the speech address changed, so the saved speech key was removed")
+            changed = true
+        }
         extras.getString("speech_model")?.let { s.speechModel = it; changed = true }
         extras.getString("speech_style")?.let { s.speechStyle = it; changed = true }
         extras.getString("display_name")?.let { s.displayName = it; changed = true }

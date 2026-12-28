@@ -37,6 +37,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -82,6 +83,8 @@ fun SettingsScreen(
         Assistant.settingsChanged(micChanged = mic)
     }
     var page by remember { mutableStateOf(Page.MAIN) }
+    // Kept here, since the pages are made afresh after every change.
+    val keyDropped = remember { mutableStateOf(false) }
     BackHandler(enabled = page != Page.MAIN) { page = Page.MAIN }
 
     val context = LocalContext.current
@@ -111,7 +114,7 @@ fun SettingsScreen(
                         when (page) {
                             Page.MAIN -> MainPage(state, settings, twoColumns, ::changed, onKeepScreenOn,
                                 openAdvanced = { page = Page.ADVANCED }, openAbout = { page = Page.ABOUT })
-                            Page.ADVANCED -> AdvancedPage(state, settings, twoColumns, canOverlay, onAllowOverlay, onKeepScreenOn, ::changed, ::phoneSetup)
+                            Page.ADVANCED -> AdvancedPage(state, settings, twoColumns, canOverlay, onAllowOverlay, onKeepScreenOn, ::changed, ::phoneSetup, keyDropped)
                             Page.ABOUT -> AboutPage(avatarLoaded, avatarPath)
                         }
                     }
@@ -387,8 +390,9 @@ private fun TimersAndAlarms(state: UiState) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AdvancedPage(state: UiState, settings: Settings, two: Boolean, canOverlay: Boolean, onAllowOverlay: () -> Unit,
-                         onKeepScreenOn: () -> Unit, changed: (Boolean) -> Unit, phoneSetup: () -> Unit) {
+                         onKeepScreenOn: () -> Unit, changed: (Boolean) -> Unit, phoneSetup: () -> Unit, keyDroppedState: MutableState<Boolean>) {
     val u = LocalDims.current
+    var keyDropped by keyDroppedState
     val s = state.status
     if (s.pairing) {
         PairingPanel(s)
@@ -448,12 +452,14 @@ private fun AdvancedPage(state: UiState, settings: Settings, two: Boolean, canOv
                         }
                     }
                 },
-                { Field("Speech key", settings.speechKey, secret = true, placeholder = "sk-…") { settings.speechKey = it; changed(false) } },
+                { Field("Endpoint", settings.speechBase, placeholder = "https://api.openai.com/v1") { keyDropped = settings.saveSpeech(base = it); changed(false) } },
+                { Field("Speech key", settings.speechKey, secret = true, placeholder = "sk-…") { settings.saveSpeech(key = it); keyDropped = false; changed(false) } },
                 { Field("How to say it", settings.speechStyle, placeholder = "warmly, and not too fast") { settings.speechStyle = it; changed(false) } },
-                { Field("Endpoint", settings.speechBase, placeholder = "https://api.openai.com/v1") { settings.speechBase = it; changed(false) } },
                 { Field("Model", settings.speechModel, placeholder = "gpt-4o-mini-tts") { settings.speechModel = it; changed(false) } },
                 { Row("Hear the voice") { SmallButton("Play") { Assistant.testVoice() } } },
             ))
+            if (keyDropped) Text("The endpoint is on another server, so the saved speech key was removed. Enter the key for the new one.",
+                color = Warning, fontSize = u.t(17))
         },
         right = {
             SectionTitle("This Portal")

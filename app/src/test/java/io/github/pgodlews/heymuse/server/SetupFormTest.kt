@@ -32,10 +32,4 @@ class SetupFormTest {
         assertTrue(html.contains("<option value=\"marin\" selected>Marin (OpenAI)</option>"))
         assertFalse(html.contains("value=\"builtin\" selected"))
     }
-
-    @Test
-    fun `an empty secret field keeps the saved secret`() {
-        assertEquals("saved", SetupForm.keepIfEmpty("", "saved"))
-        assertEquals("new", SetupForm.keepIfEmpty("new", "saved"))
-    }
 }

@@ -69,8 +69,9 @@ class Voice(private val context: Context, private val settings: Settings) {
             var started = false
             val ok = runCatching {
                 play(u, Heymuse.CloudRate.toInt(), level) { write ->
+                    val endpoint = settings.speech
                     val speech = Heymuse.newSpeech(
-                        settings.speechBase, settings.speechKey, settings.speechModel, voice, settings.speechStyle
+                        endpoint.base, endpoint.key, settings.speechModel, voice, settings.speechStyle
                     )
                     u.speech = speech
                     if (u.stopped) speech.cancel()

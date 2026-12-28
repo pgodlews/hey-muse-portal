@@ -48,7 +48,4 @@ internal object SetupForm {
             "<option value=\"${escape(voice)}\"$selected>${escape(label)}</option>"
         }
     }
-
-    /** A secret is never shown on the page, so an empty field means "keep what is saved". */
-    fun keepIfEmpty(sent: String, saved: String): String = sent.ifEmpty { saved }
 }
