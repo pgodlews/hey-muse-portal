@@ -41,9 +41,11 @@ const (
 	// maxDeviceMessage is the most the VM takes in one control message.
 	maxDeviceMessage = 256 << 10
 	// bodyChunk is the size the reference firmware sends a voice note's body in.
-	bodyChunk    = 16 << 10
-	maxAskText   = 16 << 10
-	maxVoiceNote = 600 << 10
+	bodyChunk  = 16 << 10
+	maxAskText = 16 << 10
+	// maxVoiceNote is the most the SDK sends (MAX_VOICE_BYTES in link_client.py): 65 s of what the
+	// Portal records, 16 kHz 16-bit mono.
+	maxVoiceNote = 2 << 20
 	// maxWSMessage is one Noise message, which is 64 KB at most, with room to spare.
 	maxWSMessage = 128 << 10
 

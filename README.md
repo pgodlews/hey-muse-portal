@@ -181,7 +181,7 @@ the same name. Muse is not told: also remove the device in the Muse app under Se
 - After the wake word (or a tap), a call starts: until it ends, what the room says streams to your
   Muse, which keeps the conversation in your Muse account. Anyone who speaks to the Portal is heard
   the same way. A call ends when you say goodbye, tap **End call**, or nobody speaks for 45 seconds.
-- Without a call, what you say, 60 seconds at most, goes to Muse as a recording, kept on the message
+- Without a call, what you say, about a minute at most, goes to Muse as a recording, kept on the message
   in your Muse account.
 - With a cloud voice, the text of each answer goes to the speech provider (OpenAI unless you set
   another endpoint). With the built-in voice, nothing else leaves the Portal.

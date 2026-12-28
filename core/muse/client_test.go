@@ -437,6 +437,26 @@ func TestAskVoiceNote(t *testing.T) {
 	}
 }
 
+// The largest voice note goes through whole: its 2.8 MB of base64 leaves in body pieces that each fit
+// a Noise message, so nothing on the way (the pieces, the WebSocket messages, the far side's
+// assembler) has to hold more than one of them.
+func TestTheLargestVoiceNoteArrivesIntact(t *testing.T) {
+	h, vm := online(t, nil)
+	wav := testWAV(maxVoiceNote)
+	reply, err := h.client.Ask(context.Background(), VoiceNote(wav), nil)
+	if err != nil || reply.Text != "you said: a voice note" {
+		t.Fatalf("reply = %+v, %v", reply, err)
+	}
+	seen := receive(t, vm.chats, "the chat")
+	sum := sha256.Sum256(wav)
+	if seen.wavSHA != hex.EncodeToString(sum[:]) {
+		t.Error("the recording did not arrive intact")
+	}
+	if want := (len(wav)*4/3 + bodyChunk) / bodyChunk; seen.inRequest || seen.chunks < want {
+		t.Errorf("sent in %d body chunks, want at least %d", seen.chunks, want)
+	}
+}
+
 // A command for a turn the device began comes as an event on the chat stream, not on the control
 // stream, and is answered the way the other kind is: run, and a link.result with the event's id.
 func TestACommandOnTheChatStreamIsRunAndAnswered(t *testing.T) {
