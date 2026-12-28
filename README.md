@@ -87,7 +87,8 @@ adb install -r -g hey-muse.apk
 `-g` grants the microphone up front; without it the app asks on first launch.
 
 The easiest way to configure your SDK token and cloud voice settings is from your phone:
-1. Open **Settings** (gear icon at the top right) and tap **📱 Phone Setup** (or **Configure from Phone (Scan QR)**).
+1. Open **Settings** (gear icon at the top right), then **Advanced**, and tap **Set from phone** in the
+   **SDK token** row.
 2. Scan the displayed QR code with your phone camera.
 3. Paste your SDK token and speech key in the phone's browser form and tap **Save to Portal**.
 
