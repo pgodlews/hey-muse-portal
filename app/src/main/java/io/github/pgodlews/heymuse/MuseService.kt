@@ -52,14 +52,7 @@ class MuseService : Service() {
             .launchIn(scope)
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
-            return START_NOT_STICKY
-        }
-        return START_STICKY
-    }
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
 
     override fun onDestroy() {
         scope.cancel()
@@ -103,7 +96,6 @@ class MuseService : Service() {
     companion object {
         const val CHANNEL_ID = "listening"
         const val NOTIFICATION_ID = 1
-        const val ACTION_STOP = "io.github.pgodlews.heymuse.action.STOP"
 
         fun start(context: Context) {
             context.startForegroundService(Intent(context, MuseService::class.java))
