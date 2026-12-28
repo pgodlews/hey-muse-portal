@@ -26,7 +26,7 @@ const (
 	// wavHeader is how many bytes wavFile puts in front of the samples.
 	wavHeader = 44
 	// maxUtterance is the longest question, in samples: what fits in the largest voice note Muse
-	// is sent, a little over 19 seconds. Listen ends the turn there, so a question that runs on is
+	// is sent, a little over a minute. Listen ends the turn there, so a question that runs on is
 	// asked as far as it got. Anything longer would be refused as too long once it was all said,
 	// and nothing of it asked.
 	maxUtterance = (muse.MaxVoiceNote - wavHeader) / 2
