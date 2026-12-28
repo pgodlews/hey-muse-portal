@@ -152,6 +152,21 @@ func (a *App) HangUp() {
 	a.mu.Lock()
 	call := a.call
 	a.mu.Unlock()
+	hangUp(call)
+}
+
+// HangUpCall ends call id and no other: for a hang-up decided a while ago, when that call may be
+// over and the next one already on.
+func (a *App) HangUpCall(id int) {
+	a.mu.Lock()
+	call := a.call
+	a.mu.Unlock()
+	if call != nil && call.id == id {
+		hangUp(call)
+	}
+}
+
+func hangUp(call *activeCall) {
 	if call == nil {
 		return
 	}

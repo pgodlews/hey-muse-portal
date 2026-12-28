@@ -858,9 +858,10 @@ object Assistant {
         }
 
         override fun onCallStop(call: Long) {
-            // Muse said goodbye: let it finish, then hang up.
-            val p = callPlayer
-            thread { p?.drain(5200); app?.hangUp() }
+            // Muse said goodbye: let it finish, then hang up. By then the person may have ended this
+            // call and started another, which must stay up, so only this one is ended.
+            val p = if (calling && (callId == 0L || callId == call)) callPlayer else null
+            thread { p?.drain(5200); app?.hangUpCall(call) }
         }
 
         override fun onCallOpus(call: Long, packet: ByteArray) {

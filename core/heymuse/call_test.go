@@ -32,3 +32,18 @@ func TestUpsamplerKeepsTheTone(t *testing.T) {
 		t.Fatalf("worst error %.0f, want under 300", worst)
 	}
 }
+
+// A late hang-up for a call that is over leaves the call that followed it alone.
+func TestHangUpCallEndsOnlyThatCall(t *testing.T) {
+	cancelled := false
+	a := &App{call: &activeCall{id: 8, cancel: func() { cancelled = true }}}
+	a.HangUpCall(7)
+	if cancelled {
+		t.Fatal("hanging up call 7 ended call 8")
+	}
+	a.HangUpCall(8)
+	if !cancelled {
+		t.Fatal("hanging up call 8 did not end it")
+	}
+	(&App{}).HangUpCall(8) // no call: nothing to do
+}
