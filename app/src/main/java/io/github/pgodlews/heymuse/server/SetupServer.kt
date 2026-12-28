@@ -2,6 +2,7 @@ package io.github.pgodlews.heymuse.server
 
 import android.content.Context
 import android.util.Log
+import heymuse.Heymuse
 import io.github.pgodlews.heymuse.Assistant
 import io.github.pgodlews.heymuse.Settings
 import kotlinx.coroutines.CoroutineScope
@@ -161,7 +162,8 @@ class SetupServer(
                     if (sdkToken.isNotEmpty()) {
                         settings.sdkToken = sdkToken
                     }
-                    settings.speechKey = speechKey
+                    // The page never shows the saved key, so an empty field keeps it (as with the token).
+                    settings.speechKey = SetupForm.keepIfEmpty(speechKey, settings.speechKey)
                     settings.voice = voice
                     if (displayName.isNotEmpty()) {
                         settings.displayName = displayName
@@ -214,8 +216,15 @@ class SetupServer(
     }
 
     private fun buildSetupHtml(): String {
-        val currentVoice = settings.voice
-        val currentDisplayName = settings.displayName
+        val voiceOptions = SetupForm.voiceOptions(
+            settings.voice,
+            Heymuse.cloudVoices().split(",").filter { it.isNotBlank() },
+        )
+        val currentDisplayName = SetupForm.escape(settings.displayName)
+        // Not secrets: shown as saved, so that saving the form does not clear them.
+        val currentSpeechBase = SetupForm.escape(settings.speechBase)
+        val currentSpeechModel = SetupForm.escape(settings.speechModel)
+        val currentSpeechStyle = SetupForm.escape(settings.speechStyle)
 
         return """
 <!DOCTYPE html>
@@ -375,16 +384,7 @@ class SetupServer(
                 <div class="form-group">
                     <label for="voice">Voice</label>
                     <select id="voice">
-                        <option value="builtin" ${if (currentVoice == "builtin") "selected" else ""}>Built-in Voice (SVOX Pico · offline)</option>
-                        <option value="coral" ${if (currentVoice == "coral") "selected" else ""}>Coral (Warm & Natural · OpenAI)</option>
-                        <option value="alloy" ${if (currentVoice == "alloy") "selected" else ""}>Alloy (Balanced · OpenAI)</option>
-                        <option value="echo" ${if (currentVoice == "echo") "selected" else ""}>Echo (Smooth · OpenAI)</option>
-                        <option value="fable" ${if (currentVoice == "fable") "selected" else ""}>Fable (British Accent · OpenAI)</option>
-                        <option value="onyx" ${if (currentVoice == "onyx") "selected" else ""}>Onyx (Deep · OpenAI)</option>
-                        <option value="nova" ${if (currentVoice == "nova") "selected" else ""}>Nova (Energetic · OpenAI)</option>
-                        <option value="shimmer" ${if (currentVoice == "shimmer") "selected" else ""}>Shimmer (Clear · OpenAI)</option>
-                        <option value="sage" ${if (currentVoice == "sage") "selected" else ""}>Sage (Gentle · OpenAI)</option>
-                        <option value="verse" ${if (currentVoice == "verse") "selected" else ""}>Verse (Dynamic · OpenAI)</option>
+$voiceOptions
                     </select>
                 </div>
 
@@ -394,7 +394,7 @@ class SetupServer(
                         <input type="password" id="speechKey" placeholder="sk-..." autocomplete="off" autocorrect="off" autocapitalize="off" />
                         <button type="button" class="paste-btn" onclick="pasteField('speechKey')">Paste</button>
                     </div>
-                    <span style="font-size: 12px; color: var(--muted); display: block; margin-top: 4px;">Needed for OpenAI cloud voices; Pico built-in voice needs no key.</span>
+                    <span style="font-size: 12px; color: var(--muted); display: block; margin-top: 4px;">Needed for OpenAI cloud voices; Pico built-in voice needs no key. Leave empty to keep the key already saved.</span>
                 </div>
 
                 <div class="form-group">
@@ -406,15 +406,15 @@ class SetupServer(
                     <summary>Advanced Speech Options</summary>
                     <div class="form-group" style="margin-top: 12px;">
                         <label for="speechBase">Custom Speech Endpoint Base URL</label>
-                        <input type="text" id="speechBase" placeholder="https://api.openai.com/v1" />
+                        <input type="text" id="speechBase" value="$currentSpeechBase" placeholder="https://api.openai.com/v1" />
                     </div>
                     <div class="form-group">
                         <label for="speechModel">Speech Model</label>
-                        <input type="text" id="speechModel" placeholder="gpt-4o-mini-tts" />
+                        <input type="text" id="speechModel" value="$currentSpeechModel" placeholder="gpt-4o-mini-tts" />
                     </div>
                     <div class="form-group">
                         <label for="speechStyle">Speech Style Prompt</label>
-                        <input type="text" id="speechStyle" placeholder="warmly, and not too fast" />
+                        <input type="text" id="speechStyle" value="$currentSpeechStyle" placeholder="warmly, and not too fast" />
                     </div>
                 </details>
 
