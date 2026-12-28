@@ -132,6 +132,29 @@ other app hears silence, and the app says so ("The microphone hears nothing"). F
 you reliably, turn off **"Hey Portal"** and unlink Alexa in the Portal's settings. The privacy
 switch silences the microphone the same way.
 
+## Upgrading
+
+`adb install -r -g hey-muse.apk` keeps the settings and the pairing. If it answers
+`INSTALL_FAILED_UPDATE_INCOMPATIBLE`, the two builds were signed with different keys, which happens between
+builds from the Actions tab: `adb uninstall io.github.pgodlews.heymuse` first, then install, set up and
+pair again.
+
+What changed since the builds of November 2026:
+
+- **Settings over adb go to `.AdbSetupActivity`**, not `.MainActivity`, which now ignores every extra. The
+  debug builds' `probe_voice` and `sync_avatar` moved there too.
+- **A pairing made on a computer** is sent with `--es import_pairing`, as
+  [AGENTS.md](AGENTS.md#pairing-without-the-portals-bluetooth) shows. A `muse.json` pushed to the Portal is
+  no longer read; if you left one there, delete it.
+- **The speech endpoint must be `https://`**, except on your own network. An `http://` one on the internet
+  is not used any more, and the screen says so.
+- **Moving the speech endpoint to another server removes the saved speech key.** `http://` and `https://`
+  on the same host count as different servers. Enter the endpoint first, then its key.
+- **The phone setup link** works for one phone, one save and 10 minutes, and ends when you leave the app.
+  Saving the form no longer erases a speech key or option you did not touch.
+- **Calls:** a video call that cannot start is tried once more as a voice call instead of over and over, and
+  ending a call while it is still connecting ends it.
+
 ## Pair with the Muse app
 
 1. In Hey Muse, open **Settings** and make sure the **Muse SDK token** is saved.
