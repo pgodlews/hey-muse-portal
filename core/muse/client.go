@@ -53,6 +53,8 @@ type Client struct {
 	rejected bool
 	// knockedAt is when a refusing door was last asked again, which is not done again for a while.
 	knockedAt time.Time
+	// wake asks the API to start a VM the edge could not reach (wake.go). It locks for itself.
+	wake waker
 }
 
 type paramSpec struct {
@@ -338,6 +340,10 @@ func (c *Client) round(ctx context.Context, pace *backoff) (time.Duration, error
 	case outcomeAuthRejected, outcomeForbidden:
 		// Either way the next round fetches the VMs again, and with them a new bearer.
 		pace.floor = c.t.authFloor
+	case outcomeUnreachable:
+		// A suspended VM has no route until something wakes it, and fetch_vms does not. A VM
+		// listed without an id is not asked for: its name is not what the API knows it by.
+		c.wakeVM(ctx, root, st.Credentials.AccessToken, chosen.id)
 	}
 	return pace.next(), err
 }
@@ -385,6 +391,7 @@ func (c *Client) load() (State, error) {
 // unpair forgets the credentials, keeping the identity so the device pairs again as itself.
 func (c *Client) unpair(st State) error {
 	c.unsaved = nil
+	c.wake.reset()
 	if err := c.cfg.Store.Save(State{Identity: st.Identity}); err != nil {
 		// Nothing is lost: the dead credentials are found dead again on the next start.
 		c.log.Error("muse: could not save the unpaired state", "err", err)

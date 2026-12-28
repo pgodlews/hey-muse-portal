@@ -100,6 +100,7 @@ const (
 	outcomeAuthRejected                // the edge refused the VM bearer: fetch a new one
 	outcomeForbidden                   // authenticated but not allowed right now
 	outcomeUnpaired                    // Muse removed this device
+	outcomeUnreachable                 // the edge could not reach the VM, which may be suspended
 	outcomeStopped                     // the caller's context ended
 )
 
@@ -384,9 +385,12 @@ func (s *session) run(ctx context.Context) (outcome, error) {
 		case resp != nil && resp.StatusCode == http.StatusForbidden:
 			return outcomeForbidden, errors.New("muse: the VM refused the connection: HTTP 403")
 		}
+		if resp != nil && unreachableStatus(resp.StatusCode) {
+			return outcomeUnreachable, fmt.Errorf("%w: HTTP %d", ErrAsleep, resp.StatusCode)
+		}
 		if resp != nil {
-			// "bad handshake" alone does not say whether the VM is gone (404), down (502, 503) or
-			// something else, and that is what a person needs to know.
+			// "bad handshake" alone does not say whether the VM is gone (404) or something else,
+			// and that is what a person needs to know.
 			return outcomeClosed, fmt.Errorf("muse: connect: %w (HTTP %d)", err, resp.StatusCode)
 		}
 		return outcomeClosed, fmt.Errorf("muse: connect: %w", err)

@@ -40,9 +40,12 @@ type fakeMuse struct {
 	// rejectUpgrades is how many WebSocket upgrades to refuse, and with what status.
 	rejectUpgrades int
 	rejectStatus   int
-	refreshBodies  []map[string]string
-	subscribes     int
-	chatCount      int
+	// wakeStatus is what POST /vm/wake answers; 0 is 200. As of December 2026 the real API
+	// answers a device token with 401.
+	wakeStatus    int
+	refreshBodies []map[string]string
+	subscribes    int
+	chatCount     int
 	// hold, when set, stops each reply half way until released.
 	hold chan struct{}
 
@@ -54,6 +57,7 @@ func newFakeMuse(t *testing.T) *fakeMuse {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /device_token/refresh", f.handleRefresh)
 	mux.HandleFunc("GET /fetch_vms", f.handleFetch)
+	mux.HandleFunc("POST /vm/wake", f.handleWake)
 	mux.HandleFunc("GET /v1/noise", f.handleNoise)
 	f.srv = httptest.NewTLSServer(mux)
 	t.Cleanup(f.srv.Close)
@@ -115,6 +119,19 @@ func (f *fakeMuse) handleFetch(w http.ResponseWriter, r *http.Request) {
 		{"vm_ws_url": "wss://ignored", "vm_auth_token": bearer, "vm_name": "test", "vm_id": "vm 1", "default": true},
 	}
 	_ = json.NewEncoder(w).Encode(answer)
+}
+
+func (f *fakeMuse) handleWake(w http.ResponseWriter, r *http.Request) {
+	var body map[string]any
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	f.mu.Lock()
+	f.events = append(f.events, fmt.Sprintf("wake %s %v", r.Header.Get("Authorization"), body["vm_id"]))
+	status := f.wakeStatus
+	f.mu.Unlock()
+	if status == 0 {
+		status = http.StatusOK
+	}
+	w.WriteHeader(status)
 }
 
 func (f *fakeMuse) handleNoise(w http.ResponseWriter, r *http.Request) {
