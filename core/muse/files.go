@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -19,132 +20,124 @@ import (
 // AvatarClips are the phone app's animation families the identity may name, in the SDK's order.
 var AvatarClips = []string{"idle", "waking", "working", "making_something", "waiting_for_subagents", "milestone_level_up"}
 
+// The identity and the avatar's files are on the VM's Gadget API, which hands out the files as URLs of
+// its own and never as paths (esp32/docs/avatar-sources.md in the SDK).
+const (
+	identityPath    = "/api/gadget/identity"
+	avatarURLPrefix = identityPath + "/avatar?"
+	maxAvatarURL    = 511
+)
+
 // MuseIdentity is who the paired Muse is, as far as a gadget is told.
 type MuseIdentity struct {
-	Name   string
-	Avatar struct {
-		ImageExists bool   `json:"image_exists"`
-		ImagePath   string `json:"image_path"`
-		Revision    string `json:"assets_revision"`
-		// Clips maps an animation family (AvatarClips) to the path of its MP4.
-		Clips map[string]string `json:"video_variants"`
-	}
+	Name string
+	// Revision changes whenever the identity or any avatar file does. Empty is not known.
+	Revision string
+	// Still is the URL of the avatar's still image, for ReadAvatar, and empty while there is none.
+	Still string
+	// Clips maps an animation family (AvatarClips) to the URL of its MP4.
+	Clips map[string]string
 	// Raw is the whole result, for finding out what else a Muse says about itself.
 	Raw json.RawMessage
 }
 
 // MuseIdentity asks Muse who it is: its name and its avatar's files.
 func (c *Client) MuseIdentity(ctx context.Context) (MuseIdentity, error) {
-	var id MuseIdentity
 	s, err := c.online()
 	if err != nil {
-		return id, err
+		return MuseIdentity{}, err
 	}
-	r := &request{done: make(chan struct{})}
-	stream, err := s.open(frame{
-		kind: frameRequest, verb: http.MethodGet, path: "/identity",
+	r, err := s.fetch(ctx, frame{
+		kind: frameRequest, service: serviceGadget, verb: http.MethodGet, path: identityPath,
 		headers: []header{{"x-request-id", uuid4()}, {"x-app-id", appID}}, endBody: true,
-	}, r)
+	}, 20*time.Second)
 	if err != nil {
-		return id, err
-	}
-	defer s.forget(stream)
-	if err := s.await(ctx, r, 20*time.Second); err != nil {
-		return id, err
+		return MuseIdentity{}, err
 	}
 	if r.status/100 != 2 {
-		return id, fmt.Errorf("muse: identity: HTTP %d", r.status)
+		return MuseIdentity{}, fmt.Errorf("muse: identity: HTTP %d", r.status)
 	}
-	var body struct {
-		Result struct {
-			Name   string          `json:"name"`
-			Avatar json.RawMessage `json:"avatar"`
-		} `json:"result"`
-	}
-	if err := json.Unmarshal(r.body, &body); err != nil {
-		return id, fmt.Errorf("muse: identity: %w", err)
-	}
-	id.Name = body.Result.Name
+	return parseIdentity(r.body)
+}
+
+// parseIdentity reads GET /api/gadget/identity's answer. What it says of the avatar may be missing, while
+// there is none yet, and a clip that is not as expected is left out rather than failing the rest.
+func parseIdentity(body []byte) (MuseIdentity, error) {
+	var id MuseIdentity
 	var whole struct {
+		OK     bool            `json:"ok"`
 		Result json.RawMessage `json:"result"`
 	}
-	if json.Unmarshal(r.body, &whole) == nil {
-		id.Raw = whole.Result
+	if err := json.Unmarshal(body, &whole); err != nil {
+		return id, fmt.Errorf("muse: identity: %w", err)
 	}
-	if len(body.Result.Avatar) > 0 {
-		// A clip that is null or not a string is left out rather than failing the rest.
-		var raw struct {
-			ImageExists bool           `json:"image_exists"`
-			ImagePath   string         `json:"image_path"`
-			Revision    string         `json:"assets_revision"`
-			Clips       map[string]any `json:"video_variants"`
-		}
-		if json.Unmarshal(body.Result.Avatar, &raw) == nil {
-			id.Avatar.ImageExists, id.Avatar.ImagePath, id.Avatar.Revision = raw.ImageExists, raw.ImagePath, raw.Revision
-			id.Avatar.Clips = map[string]string{}
-			for k, v := range raw.Clips {
-				if p, ok := v.(string); ok && p != "" && len(p) < 512 {
-					id.Avatar.Clips[k] = p
-				}
-			}
+	var result map[string]json.RawMessage
+	if json.Unmarshal(whole.Result, &result) != nil || result == nil || !whole.OK {
+		return id, errors.New("muse: identity: not an identity")
+	}
+	id.Raw = whole.Result
+	_ = json.Unmarshal(result["name"], &id.Name)
+	var updated int64
+	if json.Unmarshal(result["updated_ms"], &updated) == nil && updated > 0 {
+		id.Revision = strconv.FormatInt(updated, 10)
+	}
+	var avatar map[string]json.RawMessage
+	_ = json.Unmarshal(result["avatar"], &avatar)
+	// The light files are made for the white the app shows the avatar on. A clip in the dark only is left
+	// out, and the app shows the still or another clip there; for the still there is nothing else.
+	if id.Still = avatarURL(avatar["image"], "light"); id.Still == "" {
+		id.Still = avatarURL(avatar["image"], "dark")
+	}
+	var clips map[string]json.RawMessage
+	_ = json.Unmarshal(avatar["video_variants"], &clips)
+	id.Clips = map[string]string{}
+	for name, urls := range clips {
+		if url := avatarURL(urls, "light"); url != "" {
+			id.Clips[name] = url
 		}
 	}
 	return id, nil
 }
 
-// fileChunk is how much of a file one request asks for.
-const fileChunk = 256 << 10
+// avatarURL is one of {"light": URL, "dark": URL}, if it is there and is one of the Gadget API's avatar
+// files.
+func avatarURL(raw json.RawMessage, appearance string) string {
+	var urls map[string]json.RawMessage
+	var url string
+	if json.Unmarshal(raw, &urls) != nil || json.Unmarshal(urls[appearance], &url) != nil || !avatarURLOK(url) {
+		return ""
+	}
+	return url
+}
 
-// ReadFile reads a file of the paired Muse's, at most limit bytes, in ranges.
-func (c *Client) ReadFile(ctx context.Context, path string, limit int) ([]byte, error) {
+func avatarURLOK(url string) bool {
+	if len(url) <= len(avatarURLPrefix) || len(url) > maxAvatarURL || !strings.HasPrefix(url, avatarURLPrefix) {
+		return false
+	}
+	for _, c := range []byte(url) {
+		if c <= ' ' || c >= 0x7f || c == '"' || c == '\\' || c == '#' {
+			return false
+		}
+	}
+	return true
+}
+
+// ReadAvatar reads one of the identity's avatar files by its URL, at most limit bytes, and returns it with
+// its ETag. known is the ETag of the copy the caller has from the same URL, or empty: when that is still
+// the file, unchanged is true and there is no data.
+func (c *Client) ReadAvatar(ctx context.Context, url string, limit int, known string) (data []byte, etag string, unchanged bool, err error) {
+	if !avatarURLOK(url) {
+		return nil, "", false, errors.New("muse: not an avatar file")
+	}
 	s, err := c.online()
 	if err != nil {
-		return nil, err
+		return nil, "", false, err
 	}
-	url := filePath(path)
-	var out []byte
-	for {
-		want := min(fileChunk, limit+1-len(out))
-		r := &request{done: make(chan struct{})}
-		stream, err := s.open(frame{
-			kind: frameRequest, verb: http.MethodGet, path: url,
-			headers: []header{
-				{"Range", fmt.Sprintf("bytes=%d-%d", len(out), len(out)+want-1)},
-				{"x-request-id", uuid4()},
-				{"x-app-id", appID},
-			},
-			endBody: true,
-		}, r)
-		if err != nil {
-			return nil, err
-		}
-		err = s.await(ctx, r, 30*time.Second)
-		s.forget(stream)
-		if err != nil {
-			return nil, err
-		}
-		switch {
-		case r.status == http.StatusOK && len(out) == 0:
-			// The whole file, ranges or not.
-			if len(r.body) > limit {
-				return nil, errors.New("muse: the file is too big")
-			}
-			return r.body, nil
-		case r.status == http.StatusPartialContent:
-			out = append(out, r.body...)
-			if len(out) > limit {
-				return nil, errors.New("muse: the file is too big")
-			}
-			if len(r.body) < want || len(r.body) == 0 {
-				return out, nil
-			}
-		case r.status == http.StatusRequestedRangeNotSatisfiable && len(out) > 0:
-			// The last range ended exactly at the end.
-			return out, nil
-		default:
-			return nil, fmt.Errorf("muse: reading a file: HTTP %d", r.status)
-		}
+	data, etag, err = s.readRanges(ctx, serviceGadget, url, limit, strongETag(known))
+	if errors.Is(err, errUnchanged) {
+		return nil, etag, true, nil
 	}
+	return data, etag, false, err
 }
 
 // filePath is a VM path as an /fs/raw request, escaped as a path and never as a query.

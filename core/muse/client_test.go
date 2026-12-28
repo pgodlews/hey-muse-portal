@@ -197,7 +197,7 @@ func TestSessionRegisters(t *testing.T) {
 		t.Errorf("query = %q", vm.query)
 	}
 	open := vm.controlOpen
-	if open.verb != "POST" || open.path != "/link-control" || open.endBody || len(open.data) != 0 {
+	if open.verb != "POST" || open.path != "/api/gadget/control" || open.service != 6 || open.endBody || len(open.data) != 0 {
 		t.Errorf("control stream opened as %+v", open)
 	}
 	register := receive(t, vm.registers, "link.register")

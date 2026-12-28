@@ -27,7 +27,8 @@ core/                       Go module github.com/pgodlews/hey-muse-portal/core
   muse/, muse/pairing/      hey-muse's port of Meta's Muse Gadget SDK client and BLE setup (Apache-2.0)
   muse/call.go              realtime voice calls (/voice/realtime) on a voice-only Noise connection
   muse/videocall.go, rtc/   video calls: JOIN, ICE-lite, SRTP, RTP/H.264; Opus is the app's (MediaCodec)
-  muse/voice.go, files.go   Muse's own TTS for a reply; /identity and /fs/raw for the owner's avatar
+  muse/voice.go, files.go   Muse's own TTS for a reply; the owner's avatar, from /api/gadget/identity
+  muse/vmfile.go            reading a file of the VM's, in ranges
   device/                   timers, alarms, volume, stop: what Muse may call ("portal.*" commands)
   wake/                     the "Hey Muse" microWakeWord model, embedded, run by zserge/microwakeword
   endpoint/                 when the speaker has finished (TECHO5's, unchanged)

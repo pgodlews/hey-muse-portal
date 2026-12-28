@@ -46,6 +46,13 @@ type fakeMuse struct {
 	refreshBodies []map[string]string
 	subscribes    int
 	chatCount     int
+	// gadget and daemon are what the two services answer to other GETs, by path and query.
+	gadget map[string]http.HandlerFunc
+	daemon map[string]http.HandlerFunc
+	// refuseControl is the status POST /api/gadget/control answers; 0 is 200. refuseRegister answers
+	// link.register with ok false.
+	refuseControl  int
+	refuseRegister bool
 	// hold, when set, stops each reply half way until released.
 	hold chan struct{}
 
@@ -165,6 +172,7 @@ func (f *fakeMuse) handleNoise(w http.ResponseWriter, r *http.Request) {
 		ws:        ws,
 		query:     r.URL.RawQuery,
 		uploads:   map[int64]*upload{},
+		services:  map[int64]int{},
 		registers: make(chan map[string]any, 1),
 		results:   make(chan map[string]any, 16),
 		chats:     make(chan chat, 16),
@@ -210,6 +218,7 @@ type fakeVM struct {
 	controlBuf   []byte
 	subscription int64
 	uploads      map[int64]*upload
+	services     map[int64]int
 
 	registers chan map[string]any
 	results   chan map[string]any
@@ -287,6 +296,7 @@ func (vm *fakeVM) serve() {
 // decodeServiceRequest is the VM's side of encodeServiceRequest.
 func decodeServiceRequest(b []byte) (frame, error) {
 	var payload []byte
+	var service int
 	r := protoReader{b: b}
 	for {
 		field, wire, ok := r.next()
@@ -295,6 +305,8 @@ func decodeServiceRequest(b []byte) (frame, error) {
 		}
 		if field == 2 {
 			payload = r.bytes(wire)
+		} else if field == 1 {
+			service = int(r.uint(wire))
 		} else {
 			r.skip(wire)
 		}
@@ -302,7 +314,9 @@ func decodeServiceRequest(b []byte) (frame, error) {
 	if r.err != nil {
 		return frame{}, r.err
 	}
-	return decodeFrame(payload)
+	f, err := decodeFrame(payload)
+	f.service = service
+	return f, err
 }
 
 func (vm *fakeVM) write(f frame) {
@@ -331,8 +345,28 @@ func (vm *fakeVM) message(m map[string]any) {
 }
 
 func (vm *fakeVM) onFrame(f frame) {
+	// What is under /api/gadget/ is the Gadget API's (SERVICE_GADGET, 6) and the rest the daemon's, and
+	// every frame of a stream names the service its request did: noise/envelope.py, and
+	// CONTROL_SERVICE and _request in link_client.py, in the SDK's linux/src/musegadget.
+	if f.kind == frameRequest {
+		vm.services[f.stream] = f.service
+		if strings.HasPrefix(f.path, "/api/gadget/") != (f.service == serviceGadget) {
+			vm.write(frame{stream: f.stream, kind: frameResponse, status: 404, endBody: true})
+			return
+		}
+	} else if vm.services[f.stream] != f.service {
+		vm.f.t.Errorf("fake VM: a frame of stream %d names service %d, and its request %d", f.stream, f.service, vm.services[f.stream])
+	}
 	switch {
-	case f.kind == frameRequest && f.path == controlPath:
+	// The control stream is POST /api/gadget/control (CONTROL_PATH in link_client.py).
+	case f.kind == frameRequest && f.path == "/api/gadget/control":
+		vm.f.mu.Lock()
+		status := vm.f.refuseControl
+		vm.f.mu.Unlock()
+		if status != 0 {
+			vm.write(frame{stream: f.stream, kind: frameResponse, status: status, endBody: true})
+			return
+		}
 		vm.control, vm.controlOpen = f.stream, f
 		vm.write(frame{stream: f.stream, kind: frameResponse, status: 200})
 	case f.kind == frameRequest && strings.HasPrefix(f.path, realtimePath+"?"):
@@ -391,7 +425,10 @@ func (vm *fakeVM) onControl(data []byte) {
 		switch m["method"] {
 		case "link.register":
 			vm.registers <- m
-			vm.message(map[string]any{"type": "res", "id": m["id"], "ok": true})
+			vm.f.mu.Lock()
+			refuse := vm.f.refuseRegister
+			vm.f.mu.Unlock()
+			vm.message(map[string]any{"type": "res", "id": m["id"], "ok": !refuse})
 		case "link.result":
 			vm.results <- m
 		}
@@ -402,6 +439,28 @@ func (vm *fakeVM) answer(stream int64, request frame, body []byte, chunks int) {
 	headers := map[string]string{}
 	for _, h := range request.headers {
 		headers[h.key] = h.value
+	}
+	vm.f.mu.Lock()
+	get := vm.f.daemon[request.path]
+	if request.service == serviceGadget {
+		get = vm.f.gadget[request.path]
+	}
+	vm.f.mu.Unlock()
+	if get != nil && request.verb == http.MethodGet {
+		vm.f.record("GET %d %s %s", request.service, request.path, headers["Range"])
+		r := httptest.NewRequest(http.MethodGet, request.path, nil)
+		for k, v := range headers {
+			r.Header.Set(k, v)
+		}
+		w := httptest.NewRecorder()
+		get(w, r)
+		out := frame{stream: stream, kind: frameResponse, status: w.Code}
+		for k := range w.Header() {
+			out.headers = append(out.headers, header{k, w.Header().Get(k)})
+		}
+		vm.write(out)
+		vm.write(frame{stream: stream, kind: frameBody, data: w.Body.Bytes(), endBody: true})
+		return
 	}
 	switch request.verb + " " + request.path {
 	case "POST " + subscribePath:

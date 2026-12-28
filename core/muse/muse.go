@@ -7,8 +7,8 @@
 //
 // It is a port of the Linux client in Meta's Muse Gadget SDK and speaks the same protocol. The
 // device token buys a list of VMs, each with its own bearer. A WebSocket to the VM carries a Noise
-// XX session, and inside that session ride HTTP-shaped streams: one long POST /link-control for
-// commands, one POST /chat/subscribe for everything Muse says, and a POST /chat/stream for each
+// XX session, and inside that session ride HTTP-shaped streams: one long POST
+// /api/gadget/control, on the VM's Gadget API, for commands, one POST /chat/subscribe for everything Muse says, and a POST /chat/stream for each
 // thing said to it. Pairing, which is where the device token comes from, is not here.
 package muse
 

@@ -148,7 +148,7 @@ func TestInteropWithTheSDK(t *testing.T) {
 	if vm["path"] != `"/v1/noise?vm_id=vm%201"` || vm["authorization"] != `"Bearer vmtok"` {
 		t.Errorf("upgrade = %s, %s", vm["path"], vm["authorization"])
 	}
-	if vm["control"] != `["POST", "/link-control", false]` {
+	if vm["control"] != `["POST", "/api/gadget/control", false]` {
 		t.Errorf("control stream = %s", vm["control"])
 	}
 	if !strings.Contains(vm["register"], `"platform": "linux"`) || !strings.Contains(vm["register"], `"device_family": "homehub"`) || !strings.Contains(vm["register"], `"node_id": "homelink-a1b2c3"`) {

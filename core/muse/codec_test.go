@@ -63,7 +63,7 @@ func TestStateJSON(t *testing.T) {
 
 func TestFrameRoundTrip(t *testing.T) {
 	for _, f := range []frame{
-		{stream: 1, kind: frameRequest, verb: "POST", path: "/link-control"},
+		{stream: 1, kind: frameRequest, verb: "POST", path: "/api/gadget/control"},
 		{stream: 2, kind: frameRequest, verb: "POST", path: "/chat/stream", headers: []header{{"x-app-id", "musegadget"}, {"empty", ""}}, data: []byte("{}"), endBody: true},
 		{stream: 3, kind: frameResponse, status: 200, headers: []header{{"a", "b"}}, data: []byte("ok"), endBody: true},
 		{stream: 3, kind: frameResponse, status: 403},
@@ -93,6 +93,12 @@ func TestEnvelopeBytes(t *testing.T) {
 	}
 	if !bytes.Equal(request, want) {
 		t.Errorf("request envelope = % x", request)
+	}
+
+	// One for the Gadget API names it, and the daemon's leaves the service out.
+	gadget := encodeServiceRequest(frame{service: serviceGadget, stream: 1, kind: frameBody, data: []byte("hi")})
+	if want := []byte{0x08, 0x06, 0x12, 0x08, 0x08, 0x01, 0x22, 0x04, 0x0a, 0x02, 'h', 'i'}; !bytes.Equal(gadget, want) {
+		t.Errorf("Gadget API envelope = % x", gadget)
 	}
 
 	response := []byte{

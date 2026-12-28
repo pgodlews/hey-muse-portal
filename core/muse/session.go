@@ -28,8 +28,9 @@ import (
 )
 
 const (
-	noisePath     = "/v1/noise"
-	controlPath   = "/link-control"
+	noisePath = "/v1/noise"
+	// controlPath is on the VM's Gadget API; the rest here are the daemon's.
+	controlPath   = "/api/gadget/control"
 	chatPath      = "/chat/stream"
 	subscribePath = "/chat/subscribe"
 	appID         = "musegadget"
@@ -162,6 +163,7 @@ type controlMessage struct {
 	Command   json.RawMessage `json:"command"`
 	Params    json.RawMessage `json:"params"`
 	TimeoutMS json.RawMessage `json:"timeout_ms"`
+	OK        json.RawMessage `json:"ok"`
 	Error     json.RawMessage `json:"error"`
 }
 
@@ -197,11 +199,12 @@ type sink interface{ onFrame(f frame) }
 
 // request collects the answer to one request stream.
 type request struct {
-	status int
-	body   []byte
-	err    error
-	over   bool
-	done   chan struct{}
+	status  int
+	headers []header
+	body    []byte
+	err     error
+	over    bool
+	done    chan struct{}
 }
 
 func (r *request) finish(err error) {
@@ -218,7 +221,7 @@ func (r *request) onFrame(f frame) {
 		return
 	}
 	if f.kind == frameResponse {
-		r.status = f.status
+		r.status, r.headers = f.status, f.headers
 	}
 	r.body = append(r.body, f.data...)
 	if len(r.body) > maxResponseBytes {
@@ -430,7 +433,7 @@ func (s *session) serve() (outcome, error) {
 		return s.serveVoiceOnly()
 	}
 
-	id, err := s.open(frame{kind: frameRequest, verb: http.MethodPost, path: controlPath}, nil)
+	id, err := s.open(frame{kind: frameRequest, service: serviceGadget, verb: http.MethodPost, path: controlPath}, nil)
 	if err != nil {
 		return outcomeClosed, err
 	}
@@ -487,7 +490,7 @@ func (s *session) serve() (outcome, error) {
 		if f.kind == frameReset {
 			return outcomeClosed, fmt.Errorf("muse: control stream reset: %s", f.reason)
 		}
-		if f.kind == frameResponse && f.status >= 400 {
+		if f.kind == frameResponse && f.status/100 != 2 {
 			err := fmt.Errorf("muse: the VM refused the control stream: HTTP %d", f.status)
 			if f.status == http.StatusForbidden {
 				return outcomeForbidden, err
@@ -626,16 +629,14 @@ func (s *session) sendControl(message any) error {
 	if err != nil {
 		return err
 	}
-	return s.write(frame{stream: s.control, kind: frameBody, data: data})
+	return s.write(frame{service: serviceGadget, stream: s.control, kind: frameBody, data: data})
 }
 
 // handle acts on one control message. over is true when the message ends the session.
 func (s *session) handle(m controlMessage) (over bool, out outcome, err error) {
 	if rawString(m.ID) == s.registerID && !truthyJSON(m.Method) {
-		if truthyJSON(m.Error) {
-			// The SDK logs this and stays connected, registered for nothing. Ending the session
-			// instead lets the service loop show the failure and try again.
-			return true, outcomeClosed, errors.New("muse: Muse rejected the registration")
+		if truthyJSON(m.Error) || string(m.OK) == "false" {
+			return true, outcomeForbidden, errors.New("muse: Muse rejected the registration")
 		}
 		s.mu.Lock()
 		s.registeredAt = time.Now()

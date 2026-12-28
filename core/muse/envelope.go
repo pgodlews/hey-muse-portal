@@ -27,6 +27,7 @@ type header struct{ key, value string }
 
 // frame is one message on one stream of the session. Which fields mean anything depends on kind.
 type frame struct {
+	service int // which of the VM's services a request's stream is for; every frame of it says so
 	stream  int64
 	kind    frameKind
 	verb    string // request
@@ -38,6 +39,14 @@ type frame struct {
 	code    int    // reset
 	reason  string // reset
 }
+
+// The VM's services a gadget speaks to (ServiceType in the SDK's noise/envelope.py).
+const (
+	serviceDaemon = 0
+	// serviceGadget is the VM's Gadget API, the surface meant for device credentials: every path
+	// under /api/gadget/.
+	serviceGadget = 6
+)
 
 // resetCanceled is the reset code for a stream its opener gave up on.
 const resetCanceled = 1
@@ -193,10 +202,14 @@ func decodeFrame(b []byte) (frame, error) {
 	}
 }
 
-// encodeServiceRequest wraps a frame for the VM's daemon, the service every gadget stream is for
-// and the one a request names by leaving the field out.
+// encodeServiceRequest wraps a frame for one of the VM's services. The daemon's number is zero, so it
+// is named by leaving the field out.
 func encodeServiceRequest(f frame) []byte {
-	return appendBytesField(nil, 2, encodeFrame(f))
+	var out []byte
+	if f.service != serviceDaemon {
+		out = appendVarintField(out, 1, uint64(f.service))
+	}
+	return appendBytesField(out, 2, encodeFrame(f))
 }
 
 // decodeServiceResponse unwraps a frame the VM sent.
