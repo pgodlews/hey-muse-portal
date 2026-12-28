@@ -8,6 +8,8 @@ package muse
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -46,9 +48,8 @@ type Client struct {
 	// unsaved is a State with rotated tokens that Save has not accepted yet. The tokens in the
 	// store are dead and these are the only live ones, so nothing else happens until they are
 	// saved.
-	unsaved         *State
-	lastRefresh     time.Time
-	reportAttempted bool
+	unsaved     *State
+	lastRefresh time.Time
 	// rejected is whether the last round ended with the API rejecting the access token.
 	rejected bool
 	// knockedAt is when a refusing door was last asked again, which is not done again for a while.
@@ -460,35 +461,57 @@ var errRefreshFailed = errors.New("muse: token refresh failed")
 // refresh returns the State to connect with, rotating the tokens first if they are due. force is
 // for when the API has just rejected the access token.
 //
-// A rotation kills the pair it used, so the new pair goes to the Store before anything else: only
-// a State that Save has accepted is returned. If Save fails the new pair waits in c.unsaved, and
-// load keeps trying it before every round.
+// The API takes each refresh token once, and the one just before it, but never two behind. So a
+// rotation whose answer was lost has used up the only slack there is, and a second one ends the
+// pairing. Hence the rules, which are the SDK's (_maybe_refresh and rotate_tokens in service.py):
+//
+//   - That a refresh token is being presented is saved before it is, and a rotation that cannot save
+//     that does not start.
+//   - The new pair goes to the Store before anything else, and only a State that Save has accepted is
+//     returned. If Save fails the pair waits in c.unsaved, and load keeps trying it before every round.
+//   - After a rotation that may have reached the API and brought no tokens back, the same token is not
+//     presented again for a while, not even when the access token is rejected.
+//   - Only a 401 to the refresh token ends the pairing. Nothing else says that it is over.
 func (c *Client) refresh(ctx context.Context, root string, st State, force bool) (State, error) {
 	age := time.Since(time.Unix(st.Credentials.AccessTokenSavedAt, 0))
-	// The SDK token reaches Muse only in a refresh body, so a device with one that has not been
-	// reported refreshes early, once, to say it.
-	reportDue := c.cfg.SDKToken != "" && !st.SDKTokenReported && !c.reportAttempted
 	// A negative age is a clock that has not been set, which says nothing about the token.
-	due := force || age >= c.t.refreshAge || age < 0
-	if !due && !reportDue {
+	if !force && age < c.t.refreshAge && age >= 0 {
 		return st, nil
 	}
 	if !force && !c.lastRefresh.IsZero() && time.Since(c.lastRefresh) < c.t.tokenRetry {
 		return st, nil
 	}
-	c.lastRefresh = time.Now()
-	if reportDue {
-		c.reportAttempted = true
-		c.log.Info("muse: refreshing the device token to report the SDK token")
+	if err := ctx.Err(); err != nil {
+		return st, err
 	}
-	pair, status, err := c.api.refresh(ctx, root, st.Credentials.RefreshToken, st.Identity.NodeID(), c.cfg.SDKToken)
+	token := tokenHash(st.Credentials.RefreshToken)
+	unanswered := st.Unanswered != nil && st.Unanswered.Token == token
+	if unanswered {
+		if since := time.Since(time.UnixMilli(st.Unanswered.At)); since >= 0 && since < c.t.tokenRetry {
+			if force {
+				return st, fmt.Errorf("%w: the last one had no answer, and it is too soon to send its token again", errRefreshFailed)
+			}
+			return st, nil
+		}
+	}
+	c.lastRefresh = time.Now()
+	presented := st
+	presented.Unanswered = &UnansweredRefresh{Token: token, At: c.lastRefresh.UnixMilli()}
+	if err := c.cfg.Store.Save(presented); err != nil {
+		if force {
+			return st, fmt.Errorf("%w: not started, as the state could not be saved: %w", errRefreshFailed, err)
+		}
+		c.log.Warn("muse: token refresh not started, as the state could not be saved", "err", err)
+		return st, nil
+	}
+	refreshing, done := finishing(ctx, c.t.refreshStop)
+	defer done()
+	pair, status, err := c.api.refresh(refreshing, root, st.Credentials.RefreshToken, st.Identity.NodeID(), c.cfg.SDKToken)
 	if pair != nil {
 		creds := *st.Credentials
 		creds.AccessToken, creds.RefreshToken = pair.AccessToken, pair.RefreshToken
 		creds.AccessTokenSavedAt = time.Now().Unix()
-		next := st
-		next.Credentials = &creds
-		next.SDKTokenReported = st.SDKTokenReported || c.cfg.SDKToken != ""
+		next := State{Identity: st.Identity, Credentials: &creds}
 		if err := c.cfg.Store.Save(next); err != nil {
 			c.unsaved = &next
 			return st, fmt.Errorf("muse: could not save the rotated tokens: %w", err)
@@ -497,18 +520,40 @@ func (c *Client) refresh(ctx context.Context, root string, st State, force bool)
 		return next, nil
 	}
 	switch {
-	case !due:
-		// Only reporting the SDK token: nothing has rejected the current token, so a refusal
-		// here must never unpair the device.
-		c.log.Warn("muse: the SDK token report failed; keeping the pairing", "err", err)
-		return st, nil
 	case status == http.StatusUnauthorized:
-		c.log.Error("muse: pairing revoked; the device has to be paired again")
+		if unanswered {
+			c.log.Error("muse: the refresh token was refused after an earlier refresh had no answer; the device has to be paired again")
+		} else {
+			c.log.Error("muse: pairing revoked; the device has to be paired again")
+		}
 		return st, ErrUnpaired
-	case force:
+	case mayHaveRotated(status):
+		st = presented
+	case !unanswered:
+		// Only this try presented the token, and the API did not use it.
+		st.Unanswered = nil
+		if err := c.cfg.Store.Save(st); err != nil {
+			c.log.Warn("muse: could not save that the refresh token is unused", "err", err)
+		}
+	}
+	if force {
 		return st, fmt.Errorf("%w: %w", errRefreshFailed, err)
 	}
 	// Not rejected yet, so the current token is used while it still works.
 	c.log.Warn("muse: token refresh failed; keeping the current token", "err", err)
 	return st, nil
+}
+
+// finishing is ctx given a little longer: a rotation under way when the client is stopped is not cut
+// off at once, as its answer is the pair the API now wants.
+func finishing(ctx context.Context, longer time.Duration) (context.Context, context.CancelFunc) {
+	out, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	stop := context.AfterFunc(ctx, func() { time.AfterFunc(longer, cancel) })
+	return out, func() { stop(); cancel() }
+}
+
+// tokenHash names a refresh token without being one.
+func tokenHash(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
 }

@@ -160,7 +160,9 @@ type running struct {
 	c           *muse.Client
 	stop        context.CancelFunc
 	stopping    bool
-	done        chan struct{}
+	// refreshToken is the one the client works with, which tells the pairing it has from a newer one.
+	refreshToken string
+	done         chan struct{}
 }
 
 // NewApp makes the app's core, keeping its files in dir: the pairing in muse.json and the alarms
@@ -247,8 +249,8 @@ func (a *App) Stop() {
 	a.changed()
 }
 
-// SetSDKToken is the mgst_ token from gadgets.muse.ai. Pairing needs it, and the connection
-// reports it to Muse once. Empty takes it away.
+// SetSDKToken is the mgst_ token from gadgets.muse.ai. Pairing needs it, and each
+// refresh of the pairing's tokens carries it. Empty takes it away.
 func (a *App) SetSDKToken(token string) {
 	a.mu.Lock()
 	a.sdkToken = token
@@ -345,7 +347,8 @@ func (a *App) reconcileLocked() {
 // by Muse, or given up.
 func (a *App) startLocked() {
 	ctx, cancel := context.WithCancel(a.ctx)
-	r := &running{sdkToken: a.sdkToken, displayName: a.displayName, stop: cancel, done: make(chan struct{})}
+	r := &running{sdkToken: a.sdkToken, displayName: a.displayName, stop: cancel, done: make(chan struct{}),
+		refreshToken: a.st.Credentials.RefreshToken}
 	c, err := muse.New(muse.Config{
 		Store:       stateStore{a: a, r: r},
 		Commands:    a.dev.Commands(),
@@ -410,8 +413,9 @@ func (a *App) saveLocked(st muse.State) error {
 	return nil
 }
 
-// stateStore is the client's view of the file. A save from a client on its way out is refused, so
-// a token rotation racing an Unpair cannot bring the credentials back.
+// stateStore is the client's view of the file. A client on its way out may still save, as the tokens it
+// has just been given are the only ones Muse now takes, but only over the pairing it was working with: a
+// token rotation racing an Unpair or a new pairing cannot bring the old credentials back.
 type stateStore struct {
 	a *App
 	r *running
@@ -421,12 +425,15 @@ func (s stateStore) Load() (muse.State, error) { return s.a.store.Load() }
 
 func (s stateStore) Save(st muse.State) error {
 	s.a.mu.Lock()
-	if s.a.client != s.r || s.r.stopping {
+	if have := s.a.st.Credentials; s.a.client != s.r || have == nil || have.RefreshToken != s.r.refreshToken {
 		s.a.mu.Unlock()
-		return errors.New("muse: the client is being stopped")
+		return errors.New("muse: the pairing is not this client's any more")
 	}
 	err := s.a.saveLocked(st)
 	if err == nil {
+		if st.Credentials != nil {
+			s.r.refreshToken = st.Credentials.RefreshToken
+		}
 		s.a.reconcileLocked()
 	}
 	s.a.mu.Unlock()

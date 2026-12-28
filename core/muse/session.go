@@ -71,7 +71,8 @@ type timing struct {
 	healthy     time.Duration // a session registered this long clears the backoff
 	knockRest   time.Duration // least time between two spells of asking a refusing door again
 	refreshAge  time.Duration
-	tokenRetry  time.Duration
+	tokenRetry  time.Duration // least time between two refreshes, and before a refresh token goes again
+	refreshStop time.Duration // how much longer a refresh under way has once the client is stopped
 }
 
 var defaultTiming = timing{
@@ -93,6 +94,8 @@ var defaultTiming = timing{
 	// Device access tokens live about four hours.
 	refreshAge: 3 * time.Hour,
 	tokenRetry: 5 * time.Minute,
+	// The SDK allows 8 s; this app waits for the client on the way out, so less.
+	refreshStop: 3 * time.Second,
 }
 
 // outcome is how a session ended, which decides what the service loop does next.

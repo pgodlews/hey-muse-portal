@@ -68,7 +68,8 @@ func echoCommand() Command {
 
 // start pairs a device with the fake and runs a client for it. tune may change the stored State
 // and the configuration before the client is made.
-func start(t *testing.T, tune func(h *harness, st *State, cfg *Config)) *harness {
+// start runs a client against a fake Muse. tune changes what it starts from, and set the client itself.
+func start(t *testing.T, tune func(h *harness, st *State, cfg *Config), set ...func(*Client)) *harness {
 	t.Helper()
 	fake := newFakeMuse(t)
 	h := &harness{
@@ -111,6 +112,9 @@ func start(t *testing.T, tune func(h *harness, st *State, cfg *Config)) *harness
 	client.t.backoffMax = 40 * time.Millisecond
 	client.t.authFloor = 20 * time.Millisecond
 	client.t.tokenRetry = 40 * time.Millisecond
+	for _, f := range set {
+		f(client)
+	}
 	h.client = client
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -167,9 +171,9 @@ func receive[T any](t *testing.T, ch <-chan T, what string) T {
 }
 
 // online starts a client and waits for it to register.
-func online(t *testing.T, tune func(h *harness, st *State, cfg *Config)) (*harness, *fakeVM) {
+func online(t *testing.T, tune func(h *harness, st *State, cfg *Config), set ...func(*Client)) (*harness, *fakeVM) {
 	t.Helper()
-	h := start(t, tune)
+	h := start(t, tune, set...)
 	h.until(Online)
 	return h, h.vm()
 }
@@ -519,6 +523,7 @@ func TestTokenRotationIsSavedBeforeUse(t *testing.T) {
 	})
 	events := h.fake.log()
 	want := []string{
+		"save access-0", // that the token is being presented
 		"refresh Bearer hatch_refresh:refresh-0",
 		"save access-1",
 		"fetch Bearer access-1",
@@ -538,31 +543,24 @@ func TestTokenRotationIsSavedBeforeUse(t *testing.T) {
 	if creds.Username != "someone" || creds.TokenType != "device" || saved.Identity != testIdentity {
 		t.Errorf("the rest of the state was not kept: %+v", saved)
 	}
-	if !saved.SDKTokenReported {
-		t.Error("the SDK token was sent but not marked as reported")
+	if saved.Unanswered != nil {
+		t.Errorf("a refresh that was answered is still marked: %+v", saved.Unanswered)
 	}
 	h.noSecrets("sdk-secret")
 }
 
-func TestSDKTokenIsReportedOnce(t *testing.T) {
+// The SDK token goes with the refreshes there are, and with the pairing; it is never a reason for one.
+func TestTheSDKTokenDoesNotCauseARefresh(t *testing.T) {
 	h, _ := online(t, func(_ *harness, _ *State, cfg *Config) { cfg.SDKToken = "sdk-secret" })
-	if events := h.fake.log(); events[0] != "refresh Bearer hatch_refresh:refresh-0" || events[1] != "save access-1" {
-		t.Errorf("a fresh token was not rotated to report the SDK token: %q", events)
-	}
-
-	h, _ = online(t, func(_ *harness, st *State, cfg *Config) {
-		cfg.SDKToken = "sdk-secret"
-		st.SDKTokenReported = true
-	})
 	if events := h.fake.log(); events[0] != "fetch Bearer access-0" {
-		t.Errorf("a reported SDK token was reported again: %q", events)
+		t.Errorf("events = %q", events)
 	}
 }
 
 func TestSaveFailureHoldsTheRotatedTokens(t *testing.T) {
 	h := start(t, func(h *harness, st *State, _ *Config) {
 		st.Credentials.AccessTokenSavedAt = 0
-		h.store.failSaves = 3
+		h.store.okSaves, h.store.failSaves = 1, 3
 	})
 	offline, _ := h.until(Offline)
 	if offline.Err == nil || !strings.Contains(offline.Err.Error(), "could not save the rotated tokens") {
@@ -576,6 +574,7 @@ func TestSaveFailureHoldsTheRotatedTokens(t *testing.T) {
 
 	events := h.fake.log()
 	want := []string{
+		"save access-0", // that the token is being presented
 		"refresh Bearer hatch_refresh:refresh-0",
 		"save failed access-1",
 		"save failed access-1",
@@ -602,6 +601,7 @@ func TestRejectedTokenIsRefreshed(t *testing.T) {
 	})
 	want := []string{
 		"fetch Bearer access-0",
+		"save access-0", // that the token is being presented
 		"refresh Bearer hatch_refresh:refresh-0",
 		"save access-1",
 		"fetch Bearer access-1",

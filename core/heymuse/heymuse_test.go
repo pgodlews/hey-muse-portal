@@ -8,6 +8,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/pgodlews/hey-muse-portal/core/muse"
 )
 
 // fakeHost records what the core tells the app.
@@ -286,3 +288,39 @@ func TestEarsGiveUpOnSteadyRoomNoise(t *testing.T) {
 
 func (h *fakeHost) OnCallOpus(call int, packet []byte)                   {}
 func (h *fakeHost) OnCallVideo(call int, unit []byte, width, height int) {}
+
+// A client being stopped may save the tokens it was just given, but never over an Unpair or another pairing.
+func TestAStoppingClientSavesOnlyOverItsOwnPairing(t *testing.T) {
+	pair := func(refresh string) muse.State {
+		return muse.State{Identity: muse.Identity{MAC: "02:11:22:a1:b2:c3"}, Credentials: &muse.Credentials{AccessToken: "a", RefreshToken: refresh}}
+	}
+	for name, tc := range map[string]struct {
+		now  muse.State
+		want bool
+	}{
+		"the same pairing": {pair("r0"), true},
+		"unpaired":         {muse.State{Identity: pair("").Identity}, false},
+		"paired again":     {pair("other"), false},
+	} {
+		a, err := NewApp(t.TempDir(), "Portal", "test", newHost())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := a.saveLocked(tc.now); err != nil {
+			t.Fatal(err)
+		}
+		r := &running{refreshToken: "r0", stopping: true, stop: func() {}}
+		a.client = r
+		store := stateStore{a: a, r: r}
+		if err := store.Save(pair("r1")); (err == nil) != tc.want {
+			t.Errorf("%s: %v", name, err)
+		}
+		if tc.want {
+			if err := store.Save(pair("r2")); err != nil {
+				t.Errorf("%s, once more: %v", name, err)
+			}
+		} else if got, _ := a.store.Load(); (got.Credentials == nil) != (tc.now.Credentials == nil) || got.Credentials != nil && got.Credentials.RefreshToken != "other" {
+			t.Errorf("%s: the file now has %+v", name, got.Credentials)
+		}
+	}
+}

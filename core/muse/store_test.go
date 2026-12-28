@@ -16,7 +16,7 @@ func TestFileStoreSavesWholeAndPrivate(t *testing.T) {
 	first := State{Identity: Identity{MAC: "02:11:22:a1:b2:c3"}, Credentials: &Credentials{AccessToken: "one"}}
 	second := first
 	second.Credentials = &Credentials{AccessToken: "two", RefreshToken: "r"}
-	second.SDKTokenReported = true
+	second.Unanswered = &UnansweredRefresh{Token: "h", At: 1}
 	for _, st := range []State{first, second} {
 		if err := store.Save(st); err != nil {
 			t.Fatal(err)

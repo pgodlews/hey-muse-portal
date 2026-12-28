@@ -209,7 +209,7 @@ func (a *App) savePairing(r pairing.Result) error {
 		NoiseHost:          r.NoiseHost,
 		AccessTokenSavedAt: time.Now().Unix(),
 	}
-	st.SDKTokenReported = false
+	st.Unanswered = nil
 	return a.saveLocked(st)
 }
 

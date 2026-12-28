@@ -13,7 +13,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptrace"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -69,8 +71,12 @@ func apiRoot(c *Credentials, allowPlaintext bool) (string, error) {
 	return "", errors.New("muse: the API address in the credentials is not https")
 }
 
-// do returns the status and the body. A status of 0 goes with an error and means no answer came,
-// which is worth trying again. Any other status is the server's own word.
+// noAnswer is the status of a request that may have reached the server and brought no answer that can be
+// used. A status of 0 is one that never reached it.
+const noAnswer = -1
+
+// do returns the status and the body. A status of 0 or noAnswer goes with an error and is worth trying
+// again. Any other status is the server's own word.
 func (a *apiClient) do(ctx context.Context, method, url string, headers map[string]string, body []byte) (int, []byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, apiTimeout)
 	defer cancel()
@@ -86,15 +92,26 @@ func (a *apiClient) do(ctx context.Context, method, url string, headers map[stri
 	for name, value := range headers {
 		req.Header.Set(name, value)
 	}
+	// Once there is a connection, TLS and all, the request may have gone.
+	var connected atomic.Bool
+	req = req.WithContext(httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		GotConn: func(httptrace.GotConnInfo) { connected.Store(true) },
+	}))
 	resp, err := a.http.Do(req)
-	if err != nil {
+	switch {
+	case err != nil && resp != nil:
+		return resp.StatusCode, nil, err // a redirect that was not followed; its body is closed
+	case err != nil && connected.Load():
+		return noAnswer, nil, err
+	case err != nil:
 		return 0, nil, err
 	}
 	defer resp.Body.Close()
 	b, err := io.ReadAll(io.LimitReader(resp.Body, maxAPIBody))
-	if err != nil {
-		return 0, nil, err
+	if err != nil && resp.StatusCode == http.StatusOK {
+		return noAnswer, nil, err
 	}
+	// Any other status says what there is to say without its body.
 	return resp.StatusCode, b, nil
 }
 
@@ -160,8 +177,16 @@ func truthy(v any) bool {
 	return true
 }
 
+// mayHaveRotated is whether a refresh that ended with this status and no tokens may still have rotated the
+// pair at the API (may_have_rotated in muse_api.py). A request that never got there, a redirect that was
+// not followed, a 4xx and a 503, with which the API says that it did not use the token, cannot have.
+func mayHaveRotated(status int) bool {
+	return status == noAnswer || status >= 500 && status != http.StatusServiceUnavailable
+}
+
 // refresh trades the refresh token for a new pair, and the old pair is dead from then on. A 401
-// means the pairing is gone and the device must be paired again.
+// means the pairing is gone and the device must be paired again. It is one try: each request the API
+// takes rotates the pair, so one that may have got there is never sent again here.
 //
 // The access token is never presented: the server can accept it and answer 200 with replacement
 // tokens that every endpoint then rejects, which would overwrite working credentials.
@@ -182,7 +207,7 @@ func (a *apiClient) refresh(ctx context.Context, root, refreshToken, nodeID, sdk
 		"Content-Type":  "application/json",
 	}, body)
 	if err != nil {
-		return nil, 0, fmt.Errorf("muse: token refresh: %w", err)
+		return nil, status, fmt.Errorf("muse: token refresh: %w", err)
 	}
 	if status != http.StatusOK {
 		return nil, status, fmt.Errorf("muse: token refresh: HTTP %d", status)
@@ -192,14 +217,14 @@ func (a *apiClient) refresh(ctx context.Context, root, refreshToken, nodeID, sdk
 		Payload *tokenPair `json:"payload"`
 	}
 	if err := json.Unmarshal(resp, &out); err != nil {
-		return nil, 0, fmt.Errorf("muse: token refresh: not an answer: %w", err)
+		return nil, noAnswer, fmt.Errorf("muse: token refresh: not an answer: %w", err)
 	}
 	pair := out.tokenPair
 	if out.Payload != nil {
 		pair = *out.Payload
 	}
 	if pair.AccessToken == "" || pair.RefreshToken == "" {
-		return nil, status, errors.New("muse: token refresh: the answer has no tokens")
+		return nil, noAnswer, errors.New("muse: token refresh: the answer has no tokens")
 	}
 	return &pair, status, nil
 }

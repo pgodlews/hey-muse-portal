@@ -87,9 +87,15 @@ type Credentials struct {
 type State struct {
 	Identity    Identity     `json:"identity"`
 	Credentials *Credentials `json:"credentials,omitempty"`
-	// SDKTokenReported is set once Muse has been told the SDK token, which rides on a token
-	// refresh, so that a restart does not rotate the tokens just to say it again.
-	SDKTokenReported bool `json:"sdk_token_reported,omitempty"`
+	// Unanswered is a refresh of the tokens that has begun and brought no new pair back, if there is one.
+	Unanswered *UnansweredRefresh `json:"unanswered_refresh,omitempty"`
+}
+
+// UnansweredRefresh is a refresh token that has been presented to the API, which may have taken it. It is
+// saved before the token goes, so that a process killed on the way knows it too.
+type UnansweredRefresh struct {
+	Token string `json:"token"` // a hash of the refresh token
+	At    int64  `json:"at"`    // when, in Unix milliseconds
 }
 
 // Store keeps the State. Refreshing the tokens kills the pair that was used, so Save must not
@@ -242,7 +248,8 @@ type Config struct {
 	DisplayName string
 	// Version is the software version reported to Muse.
 	Version string
-	// SDKToken is the developer's SDK token, if there is one. It is sent to Muse once.
+	// SDKToken is the developer's SDK token, if there is one. It goes to Muse with
+	// each refresh of the device's tokens, and never causes one.
 	SDKToken string
 	// TimeZone is the device's IANA time zone now, such as "Europe/London", asked for as each voice
 	// call starts. It may be nil, or return "" when the zone is not known.

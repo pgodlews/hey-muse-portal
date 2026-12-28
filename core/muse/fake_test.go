@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -31,7 +32,13 @@ type fakeMuse struct {
 	access   string
 	refresh  string
 	rotation int
-	bearer   string
+	// refreshBefore is the refresh token before that one, which the API takes too ("the one just before
+	// it", linux/AGENTS.md in the SDK). refreshFaults is what goes wrong with the next refreshes.
+	refreshBefore string
+	refreshFaults []string
+	keepAccess    bool          // the access token from before a rotation goes on working
+	refreshHold   chan struct{} // when set, the answer waits for it
+	bearer        string
 	// coldUpgrades is how many upgrades the front door answers 403 before the VM is behind it, as
 	// the real one does after a quiet spell; knockEvery is the hint fetch_vms then carries.
 	coldUpgrades int
@@ -89,16 +96,52 @@ func (f *fakeMuse) handleRefresh(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	f.events = append(f.events, "refresh "+r.Header.Get("Authorization"))
 	f.refreshBodies = append(f.refreshBodies, body)
-	if r.Header.Get("Authorization") != "Bearer hatch_refresh:"+f.refresh {
+	fault, hold := "", f.refreshHold
+	if len(f.refreshFaults) > 0 {
+		fault, f.refreshFaults = f.refreshFaults[0], f.refreshFaults[1:]
+	}
+	switch fault { // the ones that leave the pair as it was
+	case "503", "429", "400", "302":
+		f.mu.Unlock()
+		status, _ := strconv.Atoi(fault)
+		w.WriteHeader(status)
+		return
+	}
+	presented := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer hatch_refresh:")
+	if presented != f.refresh && (presented != f.refreshBefore || presented == "") {
 		f.mu.Unlock()
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
 	f.rotation++
-	f.access = fmt.Sprintf("access-%d", f.rotation)
+	f.refreshBefore = presented
+	if !f.keepAccess {
+		f.access = fmt.Sprintf("access-%d", f.rotation)
+	}
 	f.refresh = fmt.Sprintf("refresh-%d", f.rotation)
 	reply := map[string]any{"payload": map[string]string{"access_token": f.access, "refresh_token": f.refresh}}
 	f.mu.Unlock()
+	if hold != nil {
+		<-hold
+	}
+	switch fault { // the ones after it has rotated
+	case "lost":
+		panic(http.ErrAbortHandler)
+	case "cut":
+		w.Header().Set("Content-Length", "500")
+		_, _ = w.Write([]byte(`{"payload":`))
+		return
+	case "garbled":
+		_, _ = w.Write([]byte("<html>"))
+		return
+	case "empty":
+		_, _ = w.Write([]byte(`{"payload":{}}`))
+		return
+	case "500", "502", "504":
+		status, _ := strconv.Atoi(fault)
+		w.WriteHeader(status)
+		return
+	}
 	_ = json.NewEncoder(w).Encode(reply)
 }
 
@@ -583,6 +626,7 @@ type memStore struct {
 
 	mu        sync.Mutex
 	state     State
+	okSaves   int // before the failing ones
 	failSaves int
 	saved     []State
 }
@@ -600,7 +644,9 @@ func (m *memStore) Save(st State) error {
 	if st.Credentials != nil {
 		access = st.Credentials.AccessToken
 	}
-	if m.failSaves > 0 {
+	if m.okSaves > 0 {
+		m.okSaves--
+	} else if m.failSaves > 0 {
 		m.failSaves--
 		m.f.record("save failed %s", access)
 		return io.ErrShortWrite

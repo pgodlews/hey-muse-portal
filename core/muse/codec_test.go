@@ -45,13 +45,13 @@ func TestStateJSON(t *testing.T) {
 			AccessToken: "a", RefreshToken: "r", TokenType: "device", Username: "u",
 			APIURL: "https://old", APIURLV2: "https://new", NoiseHost: "h", AccessTokenSavedAt: 7,
 		},
-		SDKTokenReported: true,
+		Unanswered: &UnansweredRefresh{Token: "h", At: 9},
 	}
 	b, err := json.Marshal(st)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"identity":{"mac":"02:11:22:a1:b2:c3"},"credentials":{"access_token":"a","refresh_token":"r","token_type":"device","username":"u","api_url":"https://old","api_url_v2":"https://new","noise_host":"h","access_token_saved_at":7},"sdk_token_reported":true}`
+	want := `{"identity":{"mac":"02:11:22:a1:b2:c3"},"credentials":{"access_token":"a","refresh_token":"r","token_type":"device","username":"u","api_url":"https://old","api_url_v2":"https://new","noise_host":"h","access_token_saved_at":7},"unanswered_refresh":{"token":"h","at":9}}`
 	if string(b) != want {
 		t.Errorf("State = %s", b)
 	}
