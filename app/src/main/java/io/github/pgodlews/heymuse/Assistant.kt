@@ -186,8 +186,7 @@ object Assistant {
         voice = Voice(context, settings)
         ringer = Ringer(context).also { r -> r.onEnded = { main.post { _state.update { it.copy(ringing = null) } } } }
 
-        val dir = File(context.filesDir, "muse").apply { mkdirs() }
-        importPairing(dir)
+        val dir = museDir(context)
         val core = Heymuse.newApp(dir.absolutePath, settings.displayName, BuildConfig.VERSION_NAME, host)
         core.setSDKToken(settings.sdkToken)
         core.setMuseVoice(settings.museVoice)
@@ -201,25 +200,35 @@ object Assistant {
 
     /**
      * Takes a pairing made elsewhere (hey-muse's musepair, on a computer with Bluetooth), pushed to
-     * the app's external files as muse.json: for a Portal whose own Bluetooth cannot advertise. The
-     * copy there is deleted once taken, since anything in that folder is readable over adb.
+     * the app's external files as muse.json: for a Portal whose own Bluetooth cannot advertise. Other
+     * apps can write to that folder, and a pairing names the server that gets the SDK token, so this
+     * runs only when [AdbSetupActivity] is told to, never by itself. The core reads the pairing as it
+     * starts, so it must not be running yet. The pushed copy is deleted, since anything in that folder
+     * is readable by others. Returns null when the pairing was taken, or why not.
      */
-    private fun importPairing(dir: File) {
-        val pushed = context.getExternalFilesDir(null)?.let { File(it, "muse.json") } ?: return
-        if (!pushed.isFile) return
-        try {
+    fun importPairing(ctx: Context): String? {
+        if (started) return "The app is already running. Force-stop it first, then import the pairing again."
+        val pushed = ctx.getExternalFilesDir(null)?.let { File(it, "muse.json") }
+        if (pushed?.isFile != true) return "There is no muse.json to import."
+        val dir = museDir(ctx)
+        return try {
             val st = JSONObject(pushed.readText())
             require(st.optJSONObject("credentials")?.optString("refresh_token")?.isNotEmpty() == true) { "it holds no pairing" }
             val tmp = File(dir, "muse.json.tmp")
             tmp.writeText(st.toString())
             if (!tmp.renameTo(File(dir, "muse.json"))) throw IllegalStateException("could not keep it")
             Log.i(TAG, "took the pairing from ${pushed.path}")
+            null
         } catch (e: Exception) {
-            Log.w(TAG, "could not take the pairing from ${pushed.path}: ${e.message}")
+            // Not the message: a JSON error can quote the file, which holds tokens.
+            Log.w(TAG, "could not take the pairing from ${pushed.path} (${e.javaClass.simpleName})")
+            "The muse.json that was pushed could not be used."
         } finally {
             pushed.delete()
         }
     }
+
+    private fun museDir(ctx: Context): File = File(ctx.filesDir, "muse").apply { mkdirs() }
 
     fun stop() {
         if (!started) return

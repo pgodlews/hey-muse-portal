@@ -14,6 +14,9 @@ import android.widget.Toast
  *
  * and likewise speech_key, voice, speech_base, speech_model, speech_style and display_name.
  *
+ * With `--ez import_pairing true` it also takes a muse.json pushed to the app's external files, see
+ * [Assistant.importPairing].
+ *
  * The manifest asks its caller for android.permission.DUMP. The adb shell holds it and an ordinary
  * app cannot get it, so no other app on the Portal can change these. Do not take settings from the
  * intent of an activity without that permission. It has no screen of its own.
@@ -22,6 +25,8 @@ class AdbSetupActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         takeSettings(intent)
+        // Before MainActivity starts the core, which reads the pairing.
+        if (intent.getBooleanExtra("import_pairing", false)) Assistant.importPairing(applicationContext)?.let { tell(it) }
         startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         finish()
     }

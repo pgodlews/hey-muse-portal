@@ -89,10 +89,12 @@ docs/muse.md), which writes a `muse.json`. Then:
 ```sh
 adb push muse.json /sdcard/Android/data/io.github.pgodlews.heymuse/files/muse.json
 adb shell am force-stop io.github.pgodlews.heymuse
-adb shell am start -n io.github.pgodlews.heymuse/.MainActivity
+adb shell am start -n io.github.pgodlews.heymuse/.AdbSetupActivity --ez import_pairing true
 ```
 
-The app takes the pairing into its private storage at start and deletes the pushed copy. Do not
+The app takes the pairing into its private storage and deletes the pushed copy. It does so only when
+told to this way: other apps can write to that folder, so a `muse.json` found there at an ordinary
+start is ignored. The app must not be running, hence the `force-stop`. Push and import in one go. Do not
 leave a `muse.json` anywhere else: its tokens are the Portal's whole identity with Muse.
 
 ## Building and releasing
